@@ -1,0 +1,307 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+:root {
+  --ink: #1a1430;
+  --cream: #fff6e8;
+  --gold: #f0c14b;
+  --ruby: #e85d4c;
+  --sky: #6ec6ff;
+  --panel: rgba(26, 20, 48, 0.82);
+  --panel-border: rgba(240, 193, 75, 0.55);
+  --font: "Segoe UI", system-ui, -apple-system, sans-serif;
+  /* Portrait play frame — updated by Game._onResize */
+  --play-x: 0px;
+  --play-y: 0px;
+  --play-w: 100vw;
+  --play-h: 100vh;
+  --letterbox: #0b1020;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--letterbox);
+  color: var(--cream);
+  font-family: var(--font);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#app {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: var(--letterbox);
+}
+
+#game-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* HUD / overlays / touch live inside the portrait play frame */
+.play-frame {
+  position: absolute;
+  left: var(--play-x);
+  top: var(--play-y);
+  width: var(--play-w);
+  height: var(--play-h);
+  pointer-events: none;
+  z-index: 10;
+  overflow: hidden;
+}
+
+/* —— HUD —— */
+.hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.hud-top {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.85rem 1rem;
+  background: linear-gradient(to bottom, rgba(10, 12, 28, 0.65), transparent);
+}
+
+.stat-block {
+  min-width: 0;
+}
+
+.stat-label {
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.85;
+  margin-bottom: 0.25rem;
+}
+
+.health-bar {
+  width: min(220px, 36vw);
+  height: 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  overflow: hidden;
+}
+
+.health-fill {
+  height: 100%;
+  width: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #c43c2e, #f07a4a 55%, #f0c14b);
+  transition: width 0.12s ease-out;
+}
+
+.currency,
+.distance,
+.score {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  font-size: 1.15rem;
+  font-weight: 700;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+
+.gem-icon {
+  color: #7ee0ff;
+  font-size: 0.95rem;
+}
+
+.distance {
+  margin-left: auto;
+}
+
+.distance .unit,
+.score .score-label {
+  font-size: 0.75rem;
+  font-weight: 500;
+  opacity: 0.75;
+}
+
+.gameover-stats {
+  margin: 0.5rem 0 1rem;
+  opacity: 0.9;
+}
+
+.control-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 1rem;
+  transform: translateX(-50%);
+  font-size: 0.78rem;
+  opacity: 0.7;
+  padding: 0.4rem 0.85rem;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.35);
+  white-space: nowrap;
+  max-width: 94vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* —— Overlays —— */
+.overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(ellipse at center, rgba(40, 60, 110, 0.55), rgba(8, 10, 22, 0.88));
+  pointer-events: auto;
+}
+
+/* When overlays sit in the play frame, they only cover the game column */
+.play-frame > .overlay {
+  border-radius: 0;
+}
+
+.overlay.hidden {
+  display: none;
+}
+
+.panel {
+  text-align: center;
+  padding: 2rem 2.25rem;
+  border-radius: 1.25rem;
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+  min-width: min(320px, 90vw);
+}
+
+.title-dragon {
+  display: block;
+  width: min(160px, 38vw);
+  height: auto;
+  margin: 0 auto 0.75rem;
+  image-rendering: auto;
+  filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.35));
+}
+
+.title-screen h1 {
+  font-size: clamp(2rem, 6vw, 3rem);
+  letter-spacing: 0.04em;
+  background: linear-gradient(180deg, #fff6e8, #f0c14b);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  margin-bottom: 0.35rem;
+}
+
+.tagline {
+  opacity: 0.8;
+  margin-bottom: 1.5rem;
+}
+
+.hint {
+  margin-top: 1rem;
+  font-size: 0.8rem;
+  opacity: 0.65;
+}
+
+.btn {
+  appearance: none;
+  border: 1px solid rgba(240, 193, 75, 0.6);
+  background: linear-gradient(180deg, #3d4a7a, #2a3358);
+  color: var(--cream);
+  font: inherit;
+  font-weight: 600;
+  padding: 0.7rem 1.4rem;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: transform 0.1s ease, filter 0.1s ease;
+}
+
+.btn:hover,
+.btn:focus-visible {
+  filter: brightness(1.12);
+  outline: none;
+}
+
+.btn:active {
+  transform: scale(0.97);
+}
+
+.btn.primary {
+  background: linear-gradient(180deg, #e87a3a, #c44a2e);
+  border-color: rgba(255, 220, 160, 0.5);
+  min-width: 10rem;
+}
+
+/* —— Touch —— */
+.touch-controls {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+}
+
+.touch-controls.hidden {
+  display: none;
+}
+
+.virtual-stick {
+  position: absolute;
+  left: 1.5rem;
+  bottom: 1.5rem;
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  pointer-events: auto;
+}
+
+.stick-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 52px;
+  height: 52px;
+  margin: -26px 0 0 -26px;
+  border-radius: 50%;
+  background: rgba(255, 246, 232, 0.55);
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  pointer-events: none;
+}
+
+.touch-btn {
+  position: absolute;
+  right: 1.5rem;
+  bottom: 2rem;
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 200, 120, 0.55);
+  background: rgba(200, 70, 40, 0.55);
+  font-size: 1.6rem;
+  pointer-events: auto;
+  cursor: pointer;
+  color: white;
+}
+
+.touch-btn:active {
+  transform: scale(0.94);
+  filter: brightness(1.15);
+}
+
+@media (min-width: 900px) {
+  .touch-controls:not(.force-show) {
+    display: none;
+  }
+}

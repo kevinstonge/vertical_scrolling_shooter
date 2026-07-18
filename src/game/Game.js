@@ -1,0 +1,508 @@
+import * as THREE from 'three';
+import { gameConfig } from '../data/gameConfig.js';
+import { defaultSkin } from '../data/skins/defaultSkin.js';
+import { EventBus } from '../core/EventBus.js';
+import { InputManager } from '../core/InputManager.js';
+import { Player } from '../entities/Player.js';
+import { BackgroundWorld } from '../world/BackgroundWorld.js';
+import { CombatSystem } from '../systems/CombatSystem.js';
+import { SoundManager } from '../audio/SoundManager.js';
+import { HUD } from '../ui/HUD.js';
+
+/** @typedef {'title' | 'playing' | 'paused' | 'dead'} GameState */
+
+/**
+ * Owns the Three.js scene, game loop, and high-level state.
+ */
+export class Game {
+  /**
+   * @param {HTMLCanvasElement} canvas
+   */
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.skin = defaultSkin;
+    this.events = new EventBus();
+    this.input = new InputManager(document.getElementById('app') ?? document.body);
+    this.audio = new SoundManager(this.events);
+    this.hud = new HUD();
+
+    /** @type {GameState} */
+    this.state = 'title';
+    this.time = 0;
+    this._running = false;
+    this._raf = 0;
+    this._lastTs = 0;
+
+    /** Portrait play viewport in canvas CSS pixels (x/y from top-left of canvas). */
+    this.viewport = { x: 0, y: 0, w: 1, h: 1 };
+
+    /** Scratch vectors for frustum / camera math */
+    this._tmpV = new THREE.Vector3();
+    this._tmpDir = new THREE.Vector3();
+    this._camDesired = new THREE.Vector3();
+    this._camLook = new THREE.Vector3();
+    this._focusWorld = new THREE.Vector3();
+
+    this._initRenderer();
+    this._initScene();
+    this._initPlayer();
+    this._initWorld();
+    this._initCombat();
+    this._bindUI();
+
+    this._onResize = this._onResize.bind(this);
+    window.addEventListener('resize', this._onResize);
+    this._onResize();
+
+    this.hud.showTitle(true);
+    this.hud.showPause(false);
+    this.hud.showGameOver(false);
+  }
+
+  _initRenderer() {
+    this.renderer = new THREE.WebGLRenderer({
+      canvas: this.canvas,
+      antialias: true,
+      alpha: false,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setClearColor(gameConfig.view.letterboxColor, 1);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.autoClear = false;
+  }
+
+  _initScene() {
+    this.scene = new THREE.Scene();
+    this.scene.fog = new THREE.Fog(
+      this.skin.world.fogColor,
+      this.skin.world.fogNear,
+      this.skin.world.fogFar,
+    );
+
+    const cam = gameConfig.camera;
+    this.camera = new THREE.PerspectiveCamera(cam.fov, 9 / 16, 0.1, 200);
+    // Fixed horizontal origin — never pans with the player
+    this.camera.position.set(0, -2, cam.distance * (cam.zFactor ?? 0.65));
+    this.camera.up.set(0, 1, 0);
+
+    // Lighting
+    const ambient = new THREE.AmbientLight(
+      this.skin.world.ambientColor,
+      this.skin.world.ambientIntensity,
+    );
+    this.scene.add(ambient);
+
+    const sun = new THREE.DirectionalLight(
+      this.skin.world.sunColor,
+      this.skin.world.sunIntensity,
+    );
+    sun.position.fromArray(this.skin.world.sunPosition);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.camera.near = 1;
+    sun.shadow.camera.far = 80;
+    sun.shadow.camera.left = -20;
+    sun.shadow.camera.right = 20;
+    sun.shadow.camera.top = 20;
+    sun.shadow.camera.bottom = -20;
+    this.scene.add(sun);
+    this.sun = sun;
+
+    // Playfield guide (subtle plane for depth reference)
+    const plane = new THREE.Mesh(
+      new THREE.PlaneGeometry(30, 80),
+      new THREE.MeshStandardMaterial({
+        color: 0x7ec8ff,
+        transparent: true,
+        opacity: 0.12,
+        depthWrite: false,
+      }),
+    );
+    plane.position.z = -0.5;
+    plane.receiveShadow = true;
+    this.scene.add(plane);
+    this._playPlane = plane;
+
+    // Focus point the camera follows vertically (scrolls upward with journey)
+    this.focus = new THREE.Object3D();
+    this.focus.position.set(0, 0, 0);
+    this.scene.add(this.focus);
+  }
+
+  _initPlayer() {
+    this.player = new Player(this.skin);
+    this.player.group.position.set(0, -2, 0);
+    // Player lives in focus space so local Y is relative to scroll
+    this.focus.add(this.player.group);
+  }
+
+  _initWorld() {
+    this.world = new BackgroundWorld(this.scene, this.skin);
+  }
+
+  _initCombat() {
+    this.combat = new CombatSystem(this.focus, this.skin, this.events);
+  }
+
+  _bindUI() {
+    document.getElementById('btn-start')?.addEventListener('click', () => {
+      this.startRun();
+    });
+    document.getElementById('btn-resume')?.addEventListener('click', () => {
+      this.resume();
+    });
+    document.getElementById('btn-retry')?.addEventListener('click', () => {
+      this.startRun();
+    });
+  }
+
+  startRun() {
+    // Start button / confirm is a user gesture — unlock audio so the first shot works
+    this.audio.unlock();
+    this.player.resetRun();
+    this.focus.position.set(0, 0, 0);
+    this.world.reset();
+    this.combat.reset();
+    // Snap camera/sun to start immediately — lerping from the death location
+    // made view bounds thrash (dragon stutter at top) on the first frames.
+    this._snapCameraToFocus();
+    if (this._playPlane) {
+      this._playPlane.position.y = 0;
+    }
+    this.state = 'playing';
+    this.hud.showTitle(false);
+    this.hud.showPause(false);
+    this.hud.showGameOver(false);
+    this.events.emit('run:start');
+  }
+
+  /**
+   * @param {{ score?: number }} [info]
+   */
+  onPlayerDeath(info = {}) {
+    if (this.state === 'dead') return;
+    this.state = 'dead';
+    this.combat.enabled = false;
+    this.hud.showGameOver(true, {
+      score: info.score ?? this.combat.score,
+      distance: Math.floor(this.player.distance),
+    });
+    this.events.emit('run:death', info);
+  }
+
+  pause() {
+    if (this.state !== 'playing') return;
+    this.state = 'paused';
+    this.hud.showPause(true);
+  }
+
+  resume() {
+    if (this.state !== 'paused') return;
+    this.state = 'playing';
+    this.hud.showPause(false);
+  }
+
+  togglePause() {
+    if (this.state === 'playing') this.pause();
+    else if (this.state === 'paused') this.resume();
+  }
+
+  start() {
+    if (this._running) return;
+    this._running = true;
+    this._lastTs = performance.now();
+    const loop = (ts) => {
+      this._raf = requestAnimationFrame(loop);
+      const dt = Math.min(0.05, (ts - this._lastTs) / 1000);
+      this._lastTs = ts;
+      this._tick(dt);
+    };
+    this._raf = requestAnimationFrame(loop);
+  }
+
+  /**
+   * @param {number} dt
+   */
+  _tick(dt) {
+    this.input.update();
+    this.time += dt;
+
+    // Global pause / start from title / retry from death
+    if (this.input.wasPressed('pause')) {
+      if (this.state === 'title' || this.state === 'dead') {
+        // ignore
+      } else {
+        this.togglePause();
+      }
+    }
+    if (
+      (this.state === 'title' || this.state === 'dead') &&
+      this.input.wasPressed('confirm')
+    ) {
+      this.startRun();
+    }
+
+    if (this.state === 'playing') {
+      this._updatePlaying(dt);
+    } else {
+      // Title / pause / dead: still track camera (fixed X)
+      this._updateCamera(dt);
+    }
+
+    this.hud.update(this.player, this.input.lastDevice, this.combat?.score ?? 0);
+    this._render();
+  }
+
+  _render() {
+    const { x, y, w, h } = this.viewport;
+    // setViewport / setScissor take CSS pixels — Three multiplies by pixelRatio internally.
+    const canvasW = this.canvas.clientWidth || window.innerWidth;
+    const canvasH = this.canvas.clientHeight || window.innerHeight;
+    // CSS y is top-down; WebGL scissor y is bottom-up
+    const vx = x;
+    const vy = canvasH - y - h;
+    const vw = Math.max(1, w);
+    const vh = Math.max(1, h);
+
+    // Full canvas: neutral letterbox / pillarbox
+    this.renderer.setScissorTest(false);
+    this.renderer.setViewport(0, 0, canvasW, canvasH);
+    this.renderer.setClearColor(gameConfig.view.letterboxColor, 1);
+    this.renderer.clear(true, true, true);
+
+    // Playable portrait region (aligned with CSS --play-* / HUD frame)
+    this.renderer.setScissorTest(true);
+    this.renderer.setScissor(vx, vy, vw, vh);
+    this.renderer.setViewport(vx, vy, vw, vh);
+    this.renderer.setClearColor(this.skin.world.clearColor, 1);
+    this.renderer.clear(true, true, true);
+    this.renderer.render(this.scene, this.camera);
+
+    this.renderer.setScissorTest(false);
+  }
+
+  /**
+   * @param {number} dt
+   */
+  _updatePlaying(dt) {
+    const scrollSpeed = this.world.scrollSpeed;
+
+    // Advance journey upward
+    this.focus.position.y += scrollSpeed * dt;
+
+    // Camera + matrices must be current before NDC frustum sampling
+    this._updateCamera(dt);
+    this.camera.updateMatrixWorld(true);
+    const bounds = this._computeViewBounds();
+
+    this.player.update(dt, this.input, bounds, scrollSpeed);
+
+    const { playerDied } = this.combat.update(
+      dt,
+      this.player,
+      this.input,
+      bounds,
+    );
+    if (playerDied) {
+      this.onPlayerDeath({ score: this.combat.score });
+    }
+
+    // World focus for segment recycle
+    this.focus.getWorldPosition(this._focusWorld);
+    // Include player offset so segments cover visible range
+    this._focusWorld.y += this.player.group.position.y;
+    this.world.update(dt, this._focusWorld);
+
+    // Keep play plane under focus
+    if (this._playPlane) {
+      this._playPlane.position.y = this.focus.position.y;
+    }
+  }
+
+  /**
+   * Instant camera placement for run start / retry (no lerp lag).
+   */
+  _snapCameraToFocus() {
+    this._updateCamera(0, true);
+  }
+
+  /**
+   * Camera tracks scroll vertically only. World X is always 0 — no side pan,
+   * no bank/tilt. Vertical tracking relative to the journey is unchanged.
+   * @param {number} dt
+   * @param {boolean} [snap=false] if true, jump to target (no smooth follow / shake)
+   */
+  _updateCamera(dt, snap = false) {
+    const cam = gameConfig.camera;
+    this.focus.getWorldPosition(this._tmpV);
+
+    // Look slightly ahead along the scroll path; do NOT follow player X
+    const targetY =
+      this._tmpV.y + this.player.group.position.y * 0.5 + cam.lookAhead;
+    const targetX = 0;
+    const targetZ = this._tmpV.z;
+
+    this._camDesired.set(
+      0,
+      targetY - (cam.height ?? 2),
+      cam.distance * (cam.zFactor ?? 0.65),
+    );
+
+    if (snap || dt <= 0) {
+      this.camera.position.copy(this._camDesired);
+    } else {
+      this.camera.position.lerp(this._camDesired, 1 - Math.exp(-6 * dt));
+    }
+    // Hard-lock X so lerp can never leave residual horizontal drift
+    this.camera.position.x = 0;
+    this.camera.up.set(0, 1, 0);
+
+    // Light hit shake (skip on snap so retry starts clean)
+    const shake = snap ? 0 : (this.combat?.shakeAmount ?? 0);
+    if (shake > 0) {
+      const t = this.time * 40;
+      this.camera.position.x += Math.sin(t * 1.7) * shake * 0.35;
+      this.camera.position.y += Math.cos(t * 2.1) * shake * 0.2;
+    }
+
+    this._camLook.set(targetX, targetY + cam.lookAhead * 0.5, targetZ);
+    this.camera.lookAt(this._camLook);
+    this.camera.updateMatrixWorld(true);
+
+    if (this.sun) {
+      this.sun.position.set(
+        20,
+        this.camera.position.y + 40,
+        this.camera.position.z + 10,
+      );
+      this.sun.target.position.set(0, targetY, targetZ);
+      this.sun.target.updateMatrixWorld();
+    }
+  }
+
+  /**
+   * Movement limits in focus-local space so the full hitbox stays inside the
+   * visible portrait frame. Computed in NDC (screen space) then mapped back to
+   * the play plane — world-Y insets alone are wrong under a tilted camera
+   * (especially the top edge).
+   */
+  _computeViewBounds() {
+    const radius = this.player.radius;
+    this.focus.getWorldPosition(this._focusWorld);
+    const planeZ = this._focusWorld.z + this.player.group.position.z;
+
+    // Player center on the play plane (world)
+    const cx = this._focusWorld.x + this.player.group.position.x;
+    const cy = this._focusWorld.y + this.player.group.position.y;
+
+    // Hitbox extent in NDC at the current depth (perspective + tilt aware)
+    this._tmpV.set(cx, cy, planeZ).project(this.camera);
+    const ndcX = this._tmpV.x;
+    const ndcY = this._tmpV.y;
+
+    this._tmpV.set(cx + radius, cy, planeZ).project(this.camera);
+    const rNdcX = Math.max(1e-4, Math.abs(this._tmpV.x - ndcX));
+
+    this._tmpV.set(cx, cy + radius, planeZ).project(this.camera);
+    const rNdcY = Math.max(1e-4, Math.abs(this._tmpV.y - ndcY));
+
+    // Screen edges inset by projected hitbox half-size
+    const ndcMinX = -1 + rNdcX;
+    const ndcMaxX = 1 - rNdcX;
+    const ndcMinY = -1 + rNdcY;
+    const ndcMaxY = 1 - rNdcY;
+
+    // Map those NDC limits back onto the play plane → focus-local bounds
+    const left = this._unprojectToPlane(ndcMinX, ndcY, planeZ);
+    const right = this._unprojectToPlane(ndcMaxX, ndcY, planeZ);
+    const bottom = this._unprojectToPlane(ndcX, ndcMinY, planeZ);
+    const top = this._unprojectToPlane(ndcX, ndcMaxY, planeZ);
+
+    let bMinX = left.x - this._focusWorld.x;
+    let bMaxX = right.x - this._focusWorld.x;
+    let bMinY = bottom.y - this._focusWorld.y;
+    let bMaxY = top.y - this._focusWorld.y;
+
+    // Ensure ordering if a sample lands oddly
+    if (bMinX > bMaxX) {
+      const mid = (bMinX + bMaxX) * 0.5;
+      bMinX = mid - 0.01;
+      bMaxX = mid + 0.01;
+    }
+    if (bMinY > bMaxY) {
+      const mid = (bMinY + bMaxY) * 0.5;
+      bMinY = mid - 0.01;
+      bMaxY = mid + 0.01;
+    }
+
+    return {
+      minX: bMinX,
+      maxX: bMaxX,
+      minY: bMinY,
+      maxY: bMaxY,
+    };
+  }
+
+  /**
+   * Ray from camera through NDC (x,y) → intersection with world plane z = planeZ.
+   * @param {number} ndcX
+   * @param {number} ndcY
+   * @param {number} planeZ
+   */
+  _unprojectToPlane(ndcX, ndcY, planeZ) {
+    // unproject needs a valid depth; use mid-frustum then ray-intersect the plane
+    this._tmpV.set(ndcX, ndcY, 0.5).unproject(this.camera);
+    this._tmpDir.copy(this._tmpV).sub(this.camera.position);
+    if (Math.abs(this._tmpDir.z) < 1e-6) {
+      return new THREE.Vector3(this.camera.position.x, this.camera.position.y, planeZ);
+    }
+    const t = (planeZ - this.camera.position.z) / this._tmpDir.z;
+    return new THREE.Vector3(
+      this.camera.position.x + this._tmpDir.x * t,
+      this.camera.position.y + this._tmpDir.y * t,
+      planeZ,
+    );
+  }
+
+  _onResize() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    this.renderer.setSize(w, h, false);
+
+    const targetAspect = gameConfig.view.aspect;
+    let viewW = w;
+    let viewH = h;
+    let viewX = 0;
+    let viewY = 0;
+
+    // Desktop / landscape: pillarbox to a portrait column.
+    // Phones already at or narrower than 9:16 fill the whole display (no bars).
+    if (w / Math.max(h, 1) > targetAspect) {
+      viewW = h * targetAspect;
+      viewX = (w - viewW) * 0.5;
+    }
+
+    this.viewport = { x: viewX, y: viewY, w: viewW, h: viewH };
+    this.camera.aspect = viewW / Math.max(viewH, 1);
+    this.camera.updateProjectionMatrix();
+
+    // Align HTML HUD / overlays / touch with the play frame
+    const root = document.documentElement;
+    root.style.setProperty('--play-x', `${viewX}px`);
+    root.style.setProperty('--play-y', `${viewY}px`);
+    root.style.setProperty('--play-w', `${viewW}px`);
+    root.style.setProperty('--play-h', `${viewH}px`);
+  }
+
+  dispose() {
+    this._running = false;
+    cancelAnimationFrame(this._raf);
+    window.removeEventListener('resize', this._onResize);
+    this.input.dispose();
+    this.audio.dispose();
+    this.events.clear();
+    this.renderer.dispose();
+  }
+}

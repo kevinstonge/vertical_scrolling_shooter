@@ -1,0 +1,281 @@
+import * as THREE from 'three';
+import { gameConfig } from '../data/gameConfig.js';
+import { ObjectPool } from '../core/ObjectPool.js';
+import { Projectile } from '../entities/Projectile.js';
+import { Enemy } from '../entities/Enemy.js';
+import {
+  weaponPowerFromDamage,
+  enemyStrengthFromStats,
+} from '../audio/powerModel.js';
+
+/**
+ * Fireballs, bat spawner, collisions, light juice (shake).
+ * All combat entities live in focus-local space (same as the player).
+ */
+export class CombatSystem {
+  /**
+   * @param {THREE.Object3D} focus
+   * @param {import('../data/skins/defaultSkin.js').defaultSkin} skin
+   * @param {import('../core/EventBus.js').EventBus} events
+   */
+  constructor(focus, skin, events) {
+    this.focus = focus;
+    this.skin = skin;
+    this.events = events;
+
+    this.root = new THREE.Group();
+    this.root.name = 'combat';
+    focus.add(this.root);
+
+    this.projectiles = new ObjectPool(
+      () => {
+        const p = new Projectile();
+        this.root.add(p.mesh);
+        return p;
+      },
+      (p) => p.kill(),
+      24,
+    );
+
+    this.enemies = new ObjectPool(
+      () => {
+        const e = new Enemy();
+        const bat = skin.enemies?.bat;
+        // mode: 'procedural' | 'sprite' — procedural is preferred for bats when set
+        if (bat) e.configureVisual(bat);
+        this.root.add(e.group);
+        return e;
+      },
+      (e) => e.kill(),
+      16,
+    );
+
+    this._fireCd = 0;
+    this._spawnTimer = gameConfig.spawner.initialDelay;
+    this._shake = 0;
+    this.score = 0;
+    this.enabled = true;
+  }
+
+  reset() {
+    this.projectiles.releaseAll((p) => p.kill());
+    this.enemies.releaseAll((e) => e.kill());
+    this._fireCd = 0;
+    this._spawnTimer = gameConfig.spawner.initialDelay;
+    this._shake = 0;
+    this.score = 0;
+    this.enabled = true;
+  }
+
+  /**
+   * @param {number} dt
+   * @param {import('../entities/Player.js').Player} player
+   * @param {{ fireHeld: boolean }} input
+   * @param {{ minX: number, maxX: number, minY: number, maxY: number }} bounds
+   * @returns {{ playerDied: boolean }}
+   */
+  update(dt, player, input, bounds) {
+    if (!this.enabled) {
+      return { playerDied: false };
+    }
+
+    let playerDied = false;
+
+    // --- Fire ---
+    this._fireCd = Math.max(0, this._fireCd - dt);
+    if (input.fireHeld && this._fireCd <= 0) {
+      this._spawnFireball(player);
+      this._fireCd = gameConfig.player.fireCooldown;
+    }
+
+    // --- Projectiles ---
+    const toReleaseP = [];
+    for (const p of this.projectiles.active()) {
+      const ok = p.update(dt);
+      // Cull if far off sides / behind player
+      if (
+        !ok ||
+        p.y > bounds.maxY + 6 ||
+        p.y < bounds.minY - 4 ||
+        p.x < bounds.minX - 4 ||
+        p.x > bounds.maxX + 4
+      ) {
+        p.kill();
+        toReleaseP.push(p);
+      }
+    }
+    for (const p of toReleaseP) this.projectiles.release(p);
+
+    // --- Spawn bats ---
+    this._spawnTimer -= dt;
+    if (
+      this._spawnTimer <= 0 &&
+      this.enemies.activeCount < gameConfig.spawner.maxActive
+    ) {
+      this._spawnBat(player, bounds);
+      this._spawnTimer = gameConfig.spawner.interval;
+    }
+
+    // --- Enemies (alive + dying death-FX) ---
+    const cullY = bounds.minY - 3;
+    const toReleaseE = [];
+    for (const e of this.enemies.active()) {
+      // Cull only living enemies that leave the view; dying ones finish VFX in place
+      if (!e.update(dt, { minY: cullY })) {
+        toReleaseE.push(e);
+      }
+    }
+    for (const e of toReleaseE) this.enemies.release(e);
+
+    // --- Collisions: fireball ↔ enemy (alive only; dying is not collidable) ---
+    for (const p of [...this.projectiles.active()]) {
+      if (!p.alive) continue;
+      for (const e of [...this.enemies.active()]) {
+        if (!e.alive) continue;
+        if (this._circlesHit(p.x, p.y, p.radius, e.x, e.y, e.radius)) {
+          const hitPayload = {
+            weapon: p.weapon ?? 'fireball',
+            damage: p.damage,
+            power: p.power ?? weaponPowerFromDamage(p.damage),
+            enemyType: e.type,
+            enemyMaxHealth: e.maxHealth,
+          };
+          p.kill();
+          this.projectiles.release(p);
+          const killed = e.takeDamage(p.damage);
+          // Hit SFX always; death SFX is separate (and more characterful)
+          this.events.emit('enemy:hit', { ...hitPayload, killed });
+          if (killed) {
+            // Keep entity active while death burst plays; update() releases when done
+            this._onEnemyKilled(e);
+          }
+          break;
+        }
+      }
+    }
+
+    // --- Collisions: player ↔ enemy (mutual damage; body-check hurts bats less) ---
+    if (player._invuln <= 0) {
+      for (const e of [...this.enemies.active()]) {
+        if (!e.alive) continue;
+        if (
+          this._circlesHit(
+            player.group.position.x,
+            player.group.position.y,
+            player.radius,
+            e.x,
+            e.y,
+            e.radius,
+          )
+        ) {
+          const bodyDmg = gameConfig.player.collisionDamageToEnemy;
+          const bodyPower = weaponPowerFromDamage(bodyDmg);
+          const batDied = e.takeDamage(bodyDmg);
+          this.events.emit('enemy:hit', {
+            weapon: 'body',
+            damage: bodyDmg,
+            power: bodyPower,
+            enemyType: e.type,
+            enemyMaxHealth: e.maxHealth,
+            killed: batDied,
+          });
+          if (batDied) {
+            this._onEnemyKilled(e);
+          }
+
+          // Player takes contact damage
+          const dmg =
+            e.contactDamage ?? gameConfig.player.collisionDamageToPlayer;
+          playerDied = player.damage(dmg) || playerDied;
+          this._shake = Math.max(this._shake, 0.22);
+          this.events.emit('player:hurt', { amount: dmg });
+
+          // Only one contact resolve per frame while invuln starts
+          break;
+        }
+      }
+    }
+
+    // Decay screen shake
+    if (this._shake > 0) {
+      this._shake = Math.max(0, this._shake - dt);
+    }
+
+    return { playerDied };
+  }
+
+  /**
+   * @param {import('../entities/Player.js').Player} player
+   */
+  _spawnFireball(player) {
+    const mouth = gameConfig.player.mouthOffset;
+    const x = player.group.position.x + mouth.x;
+    const y = player.group.position.y + mouth.y;
+    const z = (player.group.position.z || 0) + (mouth.z ?? 0.15);
+    const damage =
+      player.fireballDamage ?? gameConfig.player.fireballDamage ?? 25;
+    const power = weaponPowerFromDamage(damage);
+    const p = this.projectiles.acquire();
+    // Straight up the playfield (toward enemies / top of screen)
+    p.spawn(x, y, z, 0, 1, { damage, weapon: 'fireball', power });
+    this.events.emit('player:fire', {
+      weapon: 'fireball',
+      damage,
+      power,
+    });
+  }
+
+  /**
+   * @param {import('../entities/Player.js').Player} player
+   * @param {{ minX: number, maxX: number, maxY: number }} bounds
+   */
+  _spawnBat(player, bounds) {
+    const stats = gameConfig.enemies.bat;
+    const margin = 0.8;
+    const minX = bounds.minX + margin;
+    const maxX = bounds.maxX - margin;
+    const x = minX + Math.random() * Math.max(0.1, maxX - minX);
+    // Ahead of the visible top
+    const y = bounds.maxY + 1.2 + Math.random() * 2.5;
+    const pattern = Math.random() < 0.55 ? 'sine' : 'straight';
+
+    const e = this.enemies.acquire();
+    e.spawn({ type: 'bat', x, y, z: 0.1, pattern, stats });
+  }
+
+  /**
+   * @param {Enemy} e
+   */
+  _onEnemyKilled(e) {
+    this.score += e.scoreValue;
+    const strength = enemyStrengthFromStats(e);
+    this.events.emit('enemy:killed', {
+      type: e.type,
+      score: e.scoreValue,
+      maxHealth: e.maxHealth,
+      contactDamage: e.contactDamage,
+      strength,
+    });
+    this._shake = Math.max(this._shake, 0.08);
+  }
+
+  /**
+   * @param {number} x1
+   * @param {number} y1
+   * @param {number} r1
+   * @param {number} x2
+   * @param {number} y2
+   * @param {number} r2
+   */
+  _circlesHit(x1, y1, r1, x2, y2, r2) {
+    const dx = x1 - x2;
+    const dy = y1 - y2;
+    const r = r1 + r2;
+    return dx * dx + dy * dy <= r * r;
+  }
+
+  /** Current shake amplitude (0..~0.25) for camera offset */
+  get shakeAmount() {
+    return this._shake;
+  }
+}

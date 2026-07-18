@@ -1,0 +1,228 @@
+# Progress Log — Dragon Scroll
+
+Session-by-session record. Read this + `plan.md` at the start of every session.
+
+---
+
+## 2026-07-18 — Procedural bat mesh + death burst
+
+### Bat visuals
+
+1. **`Enemy.configureVisual(skin)`** — skin-driven mode switch:
+   - `mode: 'procedural'` (default for bats) — algorithmic mesh, wing flap, death VFX
+   - `mode: 'sprite'` — static texture at `url` (jpg/png path kept for rollback)
+2. **Procedural bat** — dark body/head, pointy ears, glowing red eyes, belly, feet, membrane wings with finger tips. Wings flap on X/Z/Y for a readable bat silhouette under the 3/4 camera.
+3. **Death burst** — on kill: hide living mesh → orange flash + sparks + smoke + body/wing debris that arc outward, spin, fade, and shrink (~0.55s). Entity stays non-collidable while `dying`, then pool-released.
+4. **CombatSystem** — no longer releases enemies on the kill frame; `update()` finishes death FX first. Collisions still require `alive`.
+
+### Skin
+
+```js
+// defaultSkin.enemies.bat
+{ mode: 'procedural', url: '.../bat.png', worldSize: 1.2, procedural: { ...colors, scale } }
+// Flip to sprite anytime: mode: 'sprite'
+```
+
+### Files
+
+- `src/entities/Enemy.js` — procedural mesh, flap, death FX, visual modes
+- `src/systems/CombatSystem.js` — configureVisual + delayed pool release
+- `src/data/skins/defaultSkin.js` — bat `mode: 'procedural'`
+
+### Next
+
+- Tune bat size/colors in play
+- Reuse death-burst pattern for other small enemies
+- Optional: sprite-sheet flap if rolling back to jpg art
+
+---
+
+## 2026-07-18 — Procedural SFX: fire / hit / death + power model
+
+### Audio
+
+1. **SoundManager** — event-driven Web Audio; unlock on gesture / `startRun`.
+2. **Power model** (`src/audio/powerModel.js`):
+   - `power = damage / referenceDamage` (25)
+   - `strength = maxHealth / referenceHealth` (30) + light score bias
+3. **Synths** (all scale with power/strength):
+   - `fireball.js` — pop + pew + hiss; higher power → deeper, longer, more crackle
+   - `hit.js` — fire crack + thud; `weapon: 'body'` soft bump for collisions
+   - `enemyDeath.js` — squeak + poof + thump; bat vibrato; stronger → lower/longer
+4. **Combat events**
+   - `player:fire` → `{ weapon, damage, power }`
+   - `enemy:hit` → `{ weapon, damage, power, enemyType, killed }`
+   - `enemy:killed` → `{ type, score, maxHealth, strength }`
+5. Projectile stores `weapon` + `power` for hit SFX.
+
+### Preview
+
+```js
+__dragonScroll.audio.play('fireball', { power: 0.4 })
+__dragonScroll.audio.play('fireball', { power: 2.2 })
+__dragonScroll.audio.play('hit', { power: 0.3 })
+__dragonScroll.audio.play('hit', { power: 2, weapon: 'fireball' })
+__dragonScroll.audio.play('enemyDeath', { strength: 0.5, type: 'bat' })
+__dragonScroll.audio.play('enemyDeath', { strength: 2.5, type: 'bat' })
+```
+
+### Next (audio)
+
+- Player hurt SFX, UI clicks
+- Mute toggle in pause UI
+- Optional file overrides later
+
+---
+
+## 2026-07-17 — Session 4b: Retry reset + prop tilt
+
+### Fixes
+
+1. **Prop angle** — Islands/trees tilt `70°` on X (3/4), not `90°` (face-on).
+2. **Retry stage reload** — `BackgroundWorld.reset()` re-places segment pool at journey start (was only zeroing `scrollY`, leaving segments far ahead → empty sky).
+3. **Retry dragon stutter** — Camera snaps to start focus on `startRun` so frustum bounds match player spawn immediately (lerp-from-death caused top-edge thrash).
+
+---
+
+## 2026-07-17 — Session 4: Phase 1 combat (fireballs + bats)
+
+### Combat
+
+1. **Fireballs** — Straight +Y from mouth offset; red sphere + glow placeholder (`Projectile` + pool). Hold fire (Space/Z/J, mouse, gamepad, touch).
+2. **Bats** — First enemy; skin sprite; sine / straight patterns; **no projectiles**; contact damage only.
+3. **Collisions** — Fireball ↔ bat (full fireball damage). Player ↔ bat: **mutual** — bat takes low body damage (`collisionDamageToEnemy`), player takes contact damage + invuln + hit clip.
+4. **Hitbox** — Player radius tightened to `0.38` (grace inside ~1.85 sprite).
+5. **Death** — Game over overlay with score/distance; retry via button or Enter/Space/A.
+6. **Score** — HUD points on kill; light camera shake on hit/kill.
+
+### Background fix
+
+- Islands + near trees: `rotation.x = π/2` so local “up” faces **+Z toward camera** (3/4 top-down), not +Y (top of viewport).
+
+### Files
+
+- `src/core/ObjectPool.js`, `src/entities/Projectile.js`, `src/entities/Enemy.js`, `src/systems/CombatSystem.js` (new)
+- `src/data/gameConfig.js` — combat/spawner constants
+- `src/game/Game.js`, `src/ui/HUD.js`, `index.html`, `src/styles/main.css`
+- `src/world/BackgroundWorld.js` — prop orientation
+- `plan.md` Phase 1 checklist partial
+
+### Still open (Phase 1)
+
+- Collectibles (meat, gems)
+- Particle juice / better fire VFX
+- Wire any remaining polish
+
+### How to run
+
+```bash
+npm run dev
+```
+
+---
+
+## 2026-07-17 — Session 3: Camera, bounds, portrait frame polish
+
+### Fixes (feel / correctness — not Phase 1 combat)
+
+1. **Camera horizontal lock** — Camera world X is always `0`. No player-X follow, no side offset, no bank/tilt. Vertical tracking of the journey (focus + partial player Y) unchanged.
+2. **Movement bounds = view frustum + hitbox** — Each frame unprojects the portrait viewport onto the play plane and clamps the player so the **full radius** stays inside (left/right/top/bottom of hitbox, not center). Fixes going off the bottom of the screen while still allowing full travel across the visible area.
+3. **Portrait play frame** — On wide desktops the WebGL view is scissored to 9:16 with neutral `#0b1020` side panels. Mobile portrait fills the screen. HUD / touch / overlays constrained to the same CSS play frame.
+4. **Background fill** — Sky segment width increased (`segments.skyWidth: 72`); sky mesh centered at X=0. Centered camera removes the previous off-center skew.
+
+### Fire / enemies
+
+- **Not a bug** — Input already sets `fireHeld` (Space / Z / J / mouse / gamepad A-RT / touch 🔥). Nothing consumes it yet.
+- Fire breath plume + bat enemies remain **Phase 1** (see `plan.md`). Next combat session.
+
+### Files touched
+
+- `src/game/Game.js` — camera lock, frustum bounds, scissor portrait render
+- `src/data/gameConfig.js` — `view` + camera/`skyWidth` constants
+- `src/entities/Player.js` — minX/maxX/minY/maxY clamp
+- `src/world/BackgroundWorld.js` — wider centered sky cards
+- `src/styles/main.css`, `index.html` — play-frame layout
+
+### Follow-up (same day)
+
+- **Play area vs HUD misalignment:** `setViewport`/`setScissor` were multiplied by `pixelRatio` even though Three.js already does that → double scale shifted the GL column right of the CSS play frame. Pass CSS pixels only.
+- **Top hitbox could leave the screen:** world-space `±radius` inset is wrong under a tilted perspective camera. Bounds now measured in **NDC** (project hitbox half-size) and unprojected back to the play plane so top/bottom/left/right of the hitbox meet the view edges. Camera `updateMatrixWorld` before project.
+
+### How to run
+
+```bash
+npm run dev
+```
+
+---
+
+## 2026-07-17 — Session 2: Image assets + sprite-sheet pipeline
+
+### Perspective & docs
+
+- Updated `asset_prompts.md`: player **back/top** for gameplay; **front** for splash/ref/future face HUD; enemies **front/top**.
+- `plan.md`: note for later lower-left emotion face insert using front portrait.
+- Sprite sheets chosen for player fly (4 frames) + hit (4 frames). Enemies static for v1.
+
+### Assets generated (Grok Imagine → chroma key → public/)
+
+| Path | Notes |
+|------|--------|
+| `sprites/player/baby_dragon_front.png` | Front ref / title splash |
+| `sprites/player/baby_dragon_back_base.png` | Back/top still |
+| `sprites/player/baby_dragon_fly_sheet.png` | 1×4, 256px cells, ~10 fps loop |
+| `sprites/player/baby_dragon_hit_sheet.png` | 1×4 hit reaction |
+| `sprites/player/manifest.json` | Frame metadata |
+| `sprites/enemies/{bat,wizard,archer,rival_dragon}.png` | Front/top |
+| `sprites/accessories/*` | Fire/shield icons, wing + crown layers |
+| `sprites/ui/*` | Shop panel + button states |
+| `backgrounds/{sky_far,islands_mid,castle_far}.png` | Parallax sources |
+
+**Not generated (user):** all music + optional file SFX under `public/assets/audio/` (see README there + Suno prompts in `asset_prompts.md`).
+
+### Code
+
+- `src/core/SpriteSheet.js` — sheet UV animation + multi-clip `SpriteAnimator`
+- `Player` loads fly/hit sheets from skin; procedural mesh remains fallback
+- `defaultSkin.js` paths for player, enemies, accessories, backgrounds, UI
+- Title screen uses front dragon portrait
+- Sky texture applied to background segments when available
+- Dev: press **H** in-game to preview hit animation
+
+### How to run
+
+```bash
+npm run dev
+```
+
+### Next
+
+1. Phase 1 combat (projectiles, enemies using enemy sprites from skin)
+2. Wire hit clip to real damage events
+3. Face emotion HUD (later)
+4. User drops Suno music into `public/assets/audio/music/`
+5. SoundManager + optional SFX overrides
+
+### Known asset notes
+
+- Magenta keyed to transparency; hit frames may retain soft pink flash remnants (reads as impact)
+- Fly cycle is subtle wing motion (video-harvested); readable at game scale
+- Button strip split into 3 cells heuristically — re-gen if shop UI needs cleaner states
+- Islands/castle backgrounds are full scenes, not strict tiles; fine as mid/far planes
+
+---
+
+## 2026-07-17 — Session 1: Project foundation (Phase 0)
+
+### Completed
+
+- Living docs, Vite + Three.js, input, procedural dragon, scroll world, HUD shell
+- See earlier session details in git history / prior notes
+
+### Architecture decisions locked
+
+- ES modules + Vite
+- Skin/config for theme look
+- Player under scrolling `focus` object
+- HTML overlay HUD; Three.js world
+- Sprite sheets for player animation; static enemy sprites v1

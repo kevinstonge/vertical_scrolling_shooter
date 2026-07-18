@@ -1,0 +1,131 @@
+/**
+ * Core gameplay constants (theme-agnostic numbers).
+ */
+export const gameConfig = {
+  playfield: {
+    /**
+     * Fallback bounds used only before the first view-frustum sample.
+     * Runtime movement is clamped to the visible portrait frame (hitbox inset).
+     */
+    halfWidth: 8,
+    minY: -5.5,
+    maxY: 4.5,
+    /** World units scrolled per second at base speed */
+    scrollSpeed: 6,
+  },
+
+  /**
+   * Portrait play frame: game view is letter/pillar-boxed to this aspect (w/h).
+   * Wider desktops show neutral side panels; phones near 9:16 fill the screen.
+   */
+  view: {
+    /** Width / height of the playable frame */
+    aspect: 9 / 16,
+    /** Neutral color for desktop side (and letterbox) panels */
+    letterboxColor: 0x0b1020,
+  },
+
+  camera: {
+    /** Distance from playfield focus */
+    distance: 18,
+    /** Height offset below look target */
+    height: 2,
+    /** Look-at offset slightly ahead of player in scroll direction */
+    lookAhead: 2,
+    /** FOV for perspective camera */
+    fov: 42,
+    /**
+     * Camera Z as a fraction of distance (elevated, looking slightly down the path).
+     * Horizontal position stays fixed at world X = 0 — no side pan or bank.
+     */
+    zFactor: 0.65,
+  },
+
+  player: {
+    maxHealth: 100,
+    moveSpeed: 12,
+    /**
+     * Collision radius — intentionally smaller than the sprite (~1.85 world units)
+     * so there is grace padding inside the visible silhouette.
+     */
+    radius: 0.38,
+    fireCooldown: 0.2,
+    /** Fireball damage to enemies */
+    fireballDamage: 25,
+    /** Body-check damage dealt TO enemies (much weaker than fireballs) */
+    collisionDamageToEnemy: 6,
+    /** Fallback contact damage taken FROM enemies if type has no contactDamage */
+    collisionDamageToPlayer: 14,
+    invulnDuration: 0.65,
+    /** Mouth offset in player-local space (fireball spawn, toward head / top of sprite) */
+    mouthOffset: { x: 0, y: 0.52, z: 0.12 },
+  },
+
+  projectile: {
+    fireball: {
+      speed: 20,
+      radius: 0.2,
+      lifetime: 1.6,
+      /** Uses player.fireballDamage when spawning; kept here for reference */
+      damage: 25,
+      color: 0xff2a1a,
+      glowColor: 0xff6633,
+    },
+  },
+
+  enemies: {
+    bat: {
+      health: 30,
+      radius: 0.42,
+      speed: 3.8,
+      score: 10,
+      /** Damage applied to player on contact */
+      contactDamage: 14,
+      /** Default flight pattern; spawner may override */
+      pattern: 'sine',
+      sineAmplitude: 1.35,
+      sineFrequency: 2.1,
+    },
+  },
+
+  spawner: {
+    initialDelay: 1.2,
+    interval: 1.15,
+    maxActive: 16,
+  },
+
+  segments: {
+    height: 20,
+    poolSize: 6,
+    /** Sky card width — must cover portrait FOV with margin */
+    skyWidth: 72,
+  },
+
+  /**
+   * Audio defaults. Procedural SFX live in `src/audio/`; file overrides later.
+   * Levels are intentionally conservative — early fireballs should feel soft.
+   *
+   * power / strength: relative scales used by synths (1.0 = reference).
+   *   power    = damage / referenceDamage
+   *   strength = enemy.maxHealth / referenceHealth (light score bias in code)
+   */
+  audio: {
+    masterVolume: 0.7,
+    sfxVolume: 1,
+    muted: false,
+    power: {
+      /** Damage that maps to power = 1.0 (basic fireball) */
+      referenceDamage: 25,
+    },
+    strength: {
+      /** Max health that maps to strength = 1.0 (basic bat) */
+      referenceHealth: 30,
+    },
+    sfx: {
+      /** Base peak gains before power/strength shaping */
+      fireball: 0.14,
+      hit: 0.16,
+      enemyDeath: 0.18,
+    },
+  },
+};

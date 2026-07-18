@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <title>Dragon Scroll</title>
+    <link rel="stylesheet" href="/src/styles/main.css" />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game-canvas"></canvas>
+
+      <!-- UI constrained to the portrait play column (side panels stay empty on desktop) -->
+      <div id="play-frame" class="play-frame">
+        <div id="hud" class="hud">
+          <div class="hud-top">
+            <div class="stat-block">
+              <div class="stat-label">Health</div>
+              <div class="health-bar">
+                <div id="health-fill" class="health-fill"></div>
+              </div>
+            </div>
+            <div class="stat-block currency">
+              <span class="gem-icon" aria-hidden="true">◆</span>
+              <span id="currency-value">0</span>
+            </div>
+            <div class="stat-block distance">
+              <span id="distance-value">0</span>
+              <span class="unit">m</span>
+            </div>
+            <div class="stat-block score">
+              <span class="score-label">Pts</span>
+              <span id="score-value">0</span>
+            </div>
+          </div>
+          <div id="control-hint" class="control-hint">
+            Move: WASD / Arrows / Stick · Fire: Space / A · Pause: Esc / Start
+          </div>
+        </div>
+
+        <div id="touch-controls" class="touch-controls hidden" aria-hidden="true">
+          <div id="virtual-stick" class="virtual-stick">
+            <div id="stick-knob" class="stick-knob"></div>
+          </div>
+          <button id="touch-fire" class="touch-btn fire-btn" type="button">🔥</button>
+        </div>
+
+        <div id="title-screen" class="overlay title-screen">
+          <div class="panel">
+            <img
+              class="title-dragon"
+              src="/assets/sprites/player/baby_dragon_front.png"
+              alt="Baby dragon"
+              width="160"
+              height="160"
+            />
+            <h1>Dragon Scroll</h1>
+            <p class="tagline">A whimsical fantasy sky adventure</p>
+            <button id="btn-start" class="btn primary" type="button">Begin Flight</button>
+            <p class="hint">Controller, keyboard, mouse, and touch supported</p>
+          </div>
+        </div>
+
+        <div id="pause-screen" class="overlay hidden">
+          <div class="panel">
+            <h2>Paused</h2>
+            <button id="btn-resume" class="btn primary" type="button">Resume</button>
+          </div>
+        </div>
+
+        <div id="gameover-screen" class="overlay hidden">
+          <div class="panel">
+            <h2>Knocked Out!</h2>
+            <p class="gameover-stats">
+              Score <strong id="gameover-score">0</strong>
+              ·
+              <span id="gameover-distance">0</span> m
+            </p>
+            <button id="btn-retry" class="btn primary" type="button">Fly Again</button>
+            <p class="hint">Enter / Space / A to retry</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

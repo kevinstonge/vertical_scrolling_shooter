@@ -1,0 +1,52 @@
+{
+  "player": {
+    "front": {
+      "file": "baby_dragon_front.png",
+      "usage": "splash, face HUD, reference"
+    },
+    "backBase": {
+      "file": "baby_dragon_back_base.png"
+    },
+    "fly": {
+      "file": "baby_dragon_fly_sheet.png",
+      "cols": 4,
+      "rows": 1,
+      "frameWidth": 256,
+      "frameHeight": 256,
+      "frameCount": 4,
+      "fps": 10,
+      "loop": true,
+      "perspective": "back_top"
+    },
+    "hit": {
+      "file": "baby_dragon_hit_sheet.png",
+      "cols": 4,
+      "rows": 1,
+      "frameWidth": 256,
+      "frameHeight": 256,
+      "frameCount": 4,
+      "fps": 12,
+      "loop": false,
+      "perspective": "back_top"
+    }
+  },
+  "enemies": {
+    "bat": {
+      "file": "bat.png",
+      "perspective": "front_top"
+    },
+    "wizard": {
+      "file": "wizard.png",
+      "perspective": "front_top"
+    },
+    "archer": {
+      "file": "archer.png",
+      "perspective": "front_top"
+    },
+    "rivalDragon": {
+      "file": "rival_dragon.png",
+      "perspective": "front_top"
+    }
+  },
+  "cellSize": 256
+}
