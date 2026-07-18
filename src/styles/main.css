@@ -154,6 +154,11 @@ body {
   text-overflow: ellipsis;
 }
 
+/* Mobile touch chrome covers this strip — hide the hint entirely */
+body:has(.touch-controls:not(.hidden)) .control-hint {
+  display: none;
+}
+
 /* —— Overlays —— */
 .overlay {
   position: absolute;
@@ -291,9 +296,10 @@ body {
   font-size: 1.65rem;
 }
 
-/* Tiny toggle tucked under the fire button — low cost if mis-tapped */
+/* Tiny toggle centered under the fire button — low cost if mis-tapped */
 .autofire-btn {
-  right: 1.55rem;
+  /* Align horizontal center with .fire-btn (same right inset + half width delta) */
+  right: calc(1.25rem + (76px - 52px) / 2);
   bottom: 0.55rem;
   width: 52px;
   height: 28px;
