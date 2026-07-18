@@ -34,6 +34,7 @@ Living roadmap. Adjust phases as the game evolves. Always keep the game runnable
 - [ ] Collectibles: gems (currency)
 - [x] Score / distance tracking
 - [x] Juice: enemy hit flash, light screen shake, procedural bat death burst
+- [x] Procedural BGM loops (Web Audio sequencer) — level 1 fantasy theme; track registry for stages/bosses later
 
 **Exit criteria:** Fly, shoot, kill enemies, take damage, pick up loot; death freezes or resets cleanly.
 

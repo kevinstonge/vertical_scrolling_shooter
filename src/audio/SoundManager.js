@@ -8,13 +8,16 @@ import {
   enemyStrengthFromStats,
   normalizeWeapon,
 } from './powerModel.js';
+import { MusicSequencer } from './music/MusicSequencer.js';
+import { getTrack, musicTracks } from './music/tracks/index.js';
 
 /**
  * Event-driven audio hub.
  *
- * Phase 1: pure Web Audio procedural SFX (no file assets required).
+ * Phase 1: pure Web Audio procedural SFX + sequenced BGM (no file assets required).
  * Combat emits semantic events with damage / health; this layer maps them
  * to power/strength and plays the right synth.
+ * Music: `playMusic('level1')` / `stopMusic()` via MusicSequencer + track registry.
  */
 export class SoundManager {
   /**
@@ -27,11 +30,16 @@ export class SoundManager {
     this.ctx = null;
     /** @type {GainNode | null} */
     this.master = null;
+    /** @type {GainNode | null} */
+    this.sfxBus = null;
+    /** @type {GainNode | null} */
+    this.musicBus = null;
 
     this.unlocked = false;
     this.muted = gameConfig.audio?.muted ?? false;
     this.masterVolume = gameConfig.audio?.masterVolume ?? 0.7;
-    this.sfxVolume = gameConfig.audio?.sfxVolume ?? 1;
+    this.sfxVolume = gameConfig.audio?.sfxVolume ?? 1.45;
+    this.musicVolume = gameConfig.audio?.musicVolume ?? 0.32;
 
     /**
      * Named procedural synths. Each receives (ctx, destination, opts).
@@ -46,11 +54,19 @@ export class SoundManager {
 
     /** Per-sound default volumes (pre-sfxVolume / power scale). */
     this._defaultVolumes = {
-      fireball: gameConfig.audio?.sfx?.fireball ?? 0.14,
-      hit: gameConfig.audio?.sfx?.hit ?? 0.16,
-      enemyDeath: gameConfig.audio?.sfx?.enemyDeath ?? 0.18,
-      meatPickup: gameConfig.audio?.sfx?.meatPickup ?? 0.2,
+      fireball: gameConfig.audio?.sfx?.fireball ?? 0.2,
+      hit: gameConfig.audio?.sfx?.hit ?? 0.24,
+      enemyDeath: gameConfig.audio?.sfx?.enemyDeath ?? 0.28,
+      meatPickup: gameConfig.audio?.sfx?.meatPickup ?? 0.3,
     };
+
+    this.music = new MusicSequencer(
+      () => this._ensureContext(),
+      () => {
+        this._ensureContext();
+        return this.musicBus;
+      },
+    );
 
     /** @type {Array<() => void>} */
     this._unsubs = [];
@@ -145,6 +161,15 @@ export class SoundManager {
     this.master = this.ctx.createGain();
     this.master.gain.value = this.muted ? 0 : this.masterVolume;
     this.master.connect(this.ctx.destination);
+
+    this.sfxBus = this.ctx.createGain();
+    this.sfxBus.gain.value = this.sfxVolume;
+    this.sfxBus.connect(this.master);
+
+    this.musicBus = this.ctx.createGain();
+    this.musicBus.gain.value = this.musicVolume;
+    this.musicBus.connect(this.master);
+
     return this.ctx;
   }
 
@@ -179,7 +204,7 @@ export class SoundManager {
     if (!synth) return;
 
     const ctx = this._ensureContext();
-    if (!ctx || !this.master) return;
+    if (!ctx || !this.sfxBus) return;
 
     if (ctx.state === 'suspended') {
       ctx.resume().then(() => {
@@ -189,13 +214,69 @@ export class SoundManager {
     }
 
     const base = this._defaultVolumes[name] ?? 0.15;
-    const volume = base * this.sfxVolume * (opts.volume ?? 1);
+    // sfxBus already carries sfxVolume; keep per-call scale on the note only
+    const volume = base * (opts.volume ?? 1);
 
     try {
-      synth(ctx, this.master, { ...opts, volume });
+      synth(ctx, this.sfxBus, { ...opts, volume });
     } catch (err) {
       console.warn('[SoundManager] play failed', name, err);
     }
+  }
+
+  /**
+   * Start (or restart) a named BGM track.
+   * @param {string} [trackId='level1']
+   * @param {{ fadeIn?: number }} [opts]
+   */
+  playMusic(trackId = 'level1', opts = {}) {
+    if (this.muted) {
+      // Still remember intent so unmute can resume if we later track it;
+      // for now, skip until unmuted and caller starts again.
+      return;
+    }
+    const track = getTrack(trackId);
+    if (!track) {
+      console.warn('[SoundManager] unknown music track', trackId);
+      return;
+    }
+    const ctx = this._ensureContext();
+    if (!ctx || !this.musicBus) return;
+
+    if (ctx.state === 'suspended') {
+      ctx.resume().then(() => {
+        this.unlocked = ctx.state === 'running';
+        if (this.unlocked && !this.muted) {
+          this.music.play(track, opts);
+        }
+      }).catch(() => {});
+      return;
+    }
+
+    this.music.play(track, opts);
+  }
+
+  /**
+   * @param {{ fadeOut?: number }} [opts]
+   */
+  stopMusic(opts = {}) {
+    this.music.stop(opts);
+  }
+
+  pauseMusic() {
+    this.music.pause();
+  }
+
+  resumeMusic() {
+    if (this.muted) return;
+    this.music.resume();
+  }
+
+  /**
+   * @returns {string[]}
+   */
+  listMusicTracks() {
+    return Object.keys(musicTracks);
   }
 
   /**
@@ -219,6 +300,9 @@ export class SoundManager {
     if (this.master) {
       this.master.gain.value = this.muted ? 0 : this.masterVolume;
     }
+    if (this.muted) {
+      this.music.pause();
+    }
   }
 
   toggleMute() {
@@ -236,15 +320,38 @@ export class SoundManager {
     }
   }
 
+  /**
+   * @param {number} v 0..1
+   */
+  setMusicVolume(v) {
+    this.musicVolume = Math.max(0, Math.min(1, v));
+    if (this.musicBus) {
+      this.musicBus.gain.value = this.musicVolume;
+    }
+  }
+
+  /**
+   * @param {number} v 0..1
+   */
+  setSfxVolume(v) {
+    this.sfxVolume = Math.max(0, Math.min(1, v));
+    if (this.sfxBus) {
+      this.sfxBus.gain.value = this.sfxVolume;
+    }
+  }
+
   dispose() {
     for (const off of this._unsubs) off();
     this._unsubs = [];
     for (const off of this._unlockCleanups) off();
     this._unlockCleanups = [];
+    this.music.dispose();
     if (this.ctx) {
       this.ctx.close().catch(() => {});
       this.ctx = null;
       this.master = null;
+      this.sfxBus = null;
+      this.musicBus = null;
     }
   }
 }

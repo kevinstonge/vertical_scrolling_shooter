@@ -4,6 +4,46 @@ Session-by-session record. Read this + `plan.md` at the start of every session.
 
 ---
 
+## 2026-07-18 — Procedural BGM (level 1 “Skyward Breeze”)
+
+### Architecture
+
+1. **MusicSequencer** — lookahead step scheduler (`src/audio/music/MusicSequencer.js`).
+2. **Track registry** — pure data tracks by id (`src/audio/music/tracks/`). Swap ids for stages/shops/bosses later.
+3. **Instruments** — bass / pad / lead / sparkle voices on Web Audio (`instruments.js`).
+4. **SoundManager** — separate `sfxBus` + `musicBus`; `playMusic` / `stopMusic` / `pauseMusic` / `resumeMusic`.
+5. **Game lifecycle** — start run → `playMusic(defaultMusic)`; death fade-out; pause ducks/resumes.
+
+### Level 1 composition
+
+- **Key / feel:** G major, light airy fantasy, upbeat but not frantic (**118 BPM**).
+- **Progression (8 bars, 2 bars each):** I – vi – IV – V → **G – Em – C – D**.
+- **Bass:** filtered square + sub, root/fifth bounce with light syncopation.
+- **Pad:** detuned sine/triangle chord beds, slow attack.
+- **Lead:** open pentatonic-biased melody with soft slapback echo.
+- **Sparkle:** sparse high chimes for fantasy lift.
+
+### Console
+
+```
+__dragonScroll.audio.playMusic("level1")
+__dragonScroll.audio.stopMusic()
+__dragonScroll.audio.listMusicTracks()
+```
+
+### Config
+
+- `gameConfig.audio.musicVolume` (default 0.32)
+- `gameConfig.audio.defaultMusic` (`'level1'`)
+
+### Next (music)
+
+- Shop / boss track variants on same schema
+- Optional crossfade when changing tracks mid-run
+- Mute toggle UI that restarts music on unmute if a run is active
+
+---
+
 ## 2026-07-18 — Meat pickups (bat drops)
 
 ### Gameplay

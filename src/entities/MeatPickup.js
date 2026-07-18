@@ -150,6 +150,8 @@ export class MeatPickup {
     this.healAmount = opts.healAmount;
     this.lifetime = cfg.lifetime;
     this._phase = Math.random() * Math.PI * 2;
+    /** @type {number} last "full" popup time (ms); 0 = never */
+    this._fullPopupAt = 0;
 
     // Scale from heal value; visualSize shrinks all pieces (max still snack-sized)
     const ratio = opts.scale ?? this.healAmount / (cfg.baseHeal || 1);

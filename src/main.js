@@ -18,5 +18,8 @@ console.info(
   'color:inherit',
 );
 console.info(
-  'Audio preview: __dragonScroll.audio.play("fireball"|"hit"|"enemyDeath", { power, strength, weapon, type })',
+  'Audio SFX: __dragonScroll.audio.play("fireball"|"hit"|"enemyDeath"|"meatPickup", { power, strength, weapon, type, size })',
+);
+console.info(
+  'Audio BGM: __dragonScroll.audio.playMusic("level1") | .stopMusic() | .pauseMusic() | .resumeMusic() | .listMusicTracks()',
 );

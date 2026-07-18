@@ -11,6 +11,7 @@ export class HUD {
     this.controlHint = document.getElementById('control-hint');
     this.gameOverScore = document.getElementById('gameover-score');
     this.gameOverDistance = document.getElementById('gameover-distance');
+    this.floatLayer = document.getElementById('float-text-layer');
 
     this._lastDevice = '';
     /** @type {number | null} last health seen for heal-flash detection */
@@ -125,6 +126,41 @@ export class HUD {
       clearTimeout(this._healFlashTimer);
       this._healFlashTimer = null;
     }
+    if (this.floatLayer) {
+      this.floatLayer.replaceChildren();
+    }
+  }
+
+  /**
+   * Floating label (e.g. "full" when meat hits at max HP).
+   * @param {string} text
+   * @param {{ xPct?: number, yPct?: number, variant?: string }} [opts]
+   *   xPct/yPct are % of the play frame (0–100). Prefer projecting the
+   *   dragon mouth via Game so the label sits in front of the snout.
+   */
+  spawnFloatText(text, opts = {}) {
+    const layer = this.floatLayer;
+    if (!layer || !text) return;
+
+    const el = document.createElement('span');
+    el.className = 'float-text';
+    if (opts.variant) {
+      el.classList.add(`float-text--${opts.variant}`);
+    }
+    el.textContent = text;
+    const x = opts.xPct ?? 50;
+    const y = opts.yPct ?? 58;
+    el.style.left = `${x}%`;
+    el.style.top = `${y}%`;
+
+    layer.appendChild(el);
+    const cleanup = () => {
+      el.removeEventListener('animationend', cleanup);
+      el.remove();
+    };
+    el.addEventListener('animationend', cleanup);
+    // Fallback if animationend is missed
+    window.setTimeout(cleanup, 1200);
   }
 
   showTitle(show) {

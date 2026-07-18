@@ -166,8 +166,13 @@ export const gameConfig = {
    */
   audio: {
     masterVolume: 0.7,
-    sfxVolume: 1,
+    /** SFX bus scale — sit clearly above BGM in the mix */
+    sfxVolume: 1.45,
+    /** BGM bus level — keep under SFX so combat stays readable */
+    musicVolume: 0.32,
     muted: false,
+    /** Default track id when a run starts (see src/audio/music/tracks) */
+    defaultMusic: 'level1',
     power: {
       /** Damage that maps to power = 1.0 (basic fireball) */
       referenceDamage: 25,
@@ -178,10 +183,10 @@ export const gameConfig = {
     },
     sfx: {
       /** Base peak gains before power/strength shaping */
-      fireball: 0.14,
-      hit: 0.16,
-      enemyDeath: 0.18,
-      meatPickup: 0.2,
+      fireball: 0.2,
+      hit: 0.24,
+      enemyDeath: 0.28,
+      meatPickup: 0.3,
     },
   },
 };

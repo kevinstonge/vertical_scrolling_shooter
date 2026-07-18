@@ -52,6 +52,7 @@ export class Game {
     this._initWorld();
     this._initCombat();
     this._bindUI();
+    this._bindFeedback();
 
     this._onResize = this._onResize.bind(this);
     window.addEventListener('resize', this._onResize);
@@ -60,6 +61,48 @@ export class Game {
     this.hud.showTitle(true);
     this.hud.showPause(false);
     this.hud.showGameOver(false);
+  }
+
+  /** Non-audio combat / pickup feedback (float text, etc.) */
+  _bindFeedback() {
+    this.events.on('pickup:meat-full', () => {
+      const pos = this._playerMouthScreenPct();
+      this.hud.spawnFloatText('full', {
+        variant: 'full',
+        xPct: pos.xPct,
+        yPct: pos.yPct,
+      });
+    });
+  }
+
+  /**
+   * Project the dragon's mouth (fire origin) into play-frame CSS percentages.
+   * Used to anchor float text "in front of" the snout rather than screen center.
+   * @returns {{ xPct: number, yPct: number }}
+   */
+  _playerMouthScreenPct() {
+    const mouth = gameConfig.player.mouthOffset ?? { x: 0, y: 0.52, z: 0.12 };
+    this.focus.getWorldPosition(this._focusWorld);
+    // A hair ahead of the mouth along fire (+Y) so the label sits in front of the snout
+    const ahead = 0.14;
+    const wx = this._focusWorld.x + this.player.group.position.x + mouth.x;
+    const wy =
+      this._focusWorld.y + this.player.group.position.y + mouth.y + ahead;
+    const wz =
+      this._focusWorld.z +
+      (this.player.group.position.z || 0) +
+      (mouth.z ?? 0.12);
+
+    this.camera.updateMatrixWorld(true);
+    this._tmpV.set(wx, wy, wz).project(this.camera);
+
+    // NDC (-1..1) → % of the portrait play frame
+    const xPct = ((this._tmpV.x + 1) * 0.5) * 100;
+    const yPct = ((1 - this._tmpV.y) * 0.5) * 100;
+    return {
+      xPct: Math.max(4, Math.min(96, xPct)),
+      yPct: Math.max(4, Math.min(96, yPct)),
+    };
   }
 
   _initRenderer() {
@@ -185,6 +228,9 @@ export class Game {
     this.hud.showTitle(false);
     this.hud.showPause(false);
     this.hud.showGameOver(false);
+    // Level-1 BGM (swap track id later for shops / bosses / stages)
+    const trackId = gameConfig.audio?.defaultMusic ?? 'level1';
+    this.audio.playMusic(trackId, { fadeIn: 0.7 });
     this.events.emit('run:start');
   }
 
@@ -195,6 +241,7 @@ export class Game {
     if (this.state === 'dead') return;
     this.state = 'dead';
     this.combat.enabled = false;
+    this.audio.stopMusic({ fadeOut: 0.9 });
     this.hud.showGameOver(true, {
       score: info.score ?? this.combat.score,
       distance: Math.floor(this.player.distance),
@@ -205,12 +252,14 @@ export class Game {
   pause() {
     if (this.state !== 'playing') return;
     this.state = 'paused';
+    this.audio.pauseMusic();
     this.hud.showPause(true);
   }
 
   resume() {
     if (this.state !== 'paused') return;
     this.state = 'playing';
+    this.audio.resumeMusic();
     this.hud.showPause(false);
   }
 

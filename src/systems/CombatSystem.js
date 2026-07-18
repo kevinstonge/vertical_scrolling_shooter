@@ -220,37 +220,52 @@ export class CombatSystem {
       }
     }
 
-    // --- Collisions: player ↔ meat (heal only when not already full) ---
-    if (player.health < player.maxHealth) {
-      for (const m of [...this.meat.active()]) {
-        if (!m.alive) continue;
-        if (
-          this._circlesHit(
-            player.group.position.x,
-            player.group.position.y,
-            player.radius,
-            m.x,
-            m.y,
-            m.radius,
-          )
-        ) {
-          const amount = m.healAmount;
-          const prevHealth = player.health;
-          player.heal(amount);
-          const baseHeal = gameConfig.collectibles?.meat?.baseHeal ?? 4;
-          this.events.emit('pickup:meat', {
-            amount,
-            size: amount / baseHeal,
-            prevHealth,
-            health: player.health,
-            maxHealth: player.maxHealth,
-          });
-          m.kill();
-          this.meat.release(m);
-          // If this piece topped us off, leave remaining meat on the ground
-          if (player.health >= player.maxHealth) break;
-        }
+    // --- Collisions: player ↔ meat ---
+    // Heal when damaged; at full HP touch shows a "full" float (item stays).
+    for (const m of [...this.meat.active()]) {
+      if (!m.alive) continue;
+      if (
+        !this._circlesHit(
+          player.group.position.x,
+          player.group.position.y,
+          player.radius,
+          m.x,
+          m.y,
+          m.radius,
+        )
+      ) {
+        continue;
       }
+
+      if (player.health >= player.maxHealth) {
+        const now = performance.now();
+        // Debounce so parking on a piece doesn't spam popups
+        if (!m._fullPopupAt || now - m._fullPopupAt > 1100) {
+          m._fullPopupAt = now;
+          this.events.emit('pickup:meat-full', {
+            x: m.x,
+            y: m.y,
+            healAmount: m.healAmount,
+          });
+        }
+        continue;
+      }
+
+      const amount = m.healAmount;
+      const prevHealth = player.health;
+      player.heal(amount);
+      const baseHeal = gameConfig.collectibles?.meat?.baseHeal ?? 4;
+      this.events.emit('pickup:meat', {
+        amount,
+        size: amount / baseHeal,
+        prevHealth,
+        health: player.health,
+        maxHealth: player.maxHealth,
+      });
+      m.kill();
+      this.meat.release(m);
+      // If this piece topped us off, leave remaining meat on the ground
+      if (player.health >= player.maxHealth) break;
     }
 
     // Decay screen shake
