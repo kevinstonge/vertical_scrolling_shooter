@@ -285,31 +285,35 @@ body {
 
 .fire-btn {
   right: 1.25rem;
-  bottom: 1.75rem;
+  bottom: 2.85rem;
   width: 76px;
   height: 76px;
   font-size: 1.65rem;
 }
 
-/* Auto-fire toggle sits above the fire button */
+/* Tiny toggle tucked under the fire button — low cost if mis-tapped */
 .autofire-btn {
-  right: 1.45rem;
-  bottom: calc(1.75rem + 76px + 0.65rem);
-  width: 58px;
-  height: 58px;
-  font-size: 0.68rem;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  border-color: rgba(160, 200, 255, 0.45);
-  background: rgba(30, 40, 70, 0.62);
-  color: rgba(255, 246, 232, 0.85);
+  right: 1.55rem;
+  bottom: 0.55rem;
+  width: 52px;
+  height: 28px;
+  border-radius: 999px;
+  font-size: 0.52rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.1;
+  padding: 0 0.2rem;
+  border-width: 1px;
+  border-color: rgba(160, 200, 255, 0.4);
+  background: rgba(30, 40, 70, 0.55);
+  color: rgba(255, 246, 232, 0.8);
 }
 
 .autofire-btn[aria-pressed='true'] {
   border-color: rgba(255, 210, 100, 0.85);
   background: rgba(200, 110, 40, 0.72);
   color: #fff6e8;
-  box-shadow: 0 0 14px rgba(255, 160, 60, 0.45);
+  box-shadow: 0 0 10px rgba(255, 160, 60, 0.4);
 }
 
 @media (min-width: 900px) {
