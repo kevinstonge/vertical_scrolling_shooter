@@ -4,6 +4,32 @@ Session-by-session record. Read this + `plan.md` at the start of every session.
 
 ---
 
+## 2026-07-18 — Bat aggression + dive-bomb (distance progression)
+
+### Gameplay
+
+1. **Aggression 0→1 from `player.distance`** — smoothstep between `startDistance` (70) and `fullDistance` (750). Early bats stay vanilla.
+2. **Stat scale** — speed / health / score / contact damage multiply with aggression (`maxSpeedMul` 1.42, `maxHealthMul` 1.65, etc.).
+3. **Tint** — procedural palette lerps base purple → dark purple → dark red.
+4. **Dive-bomb** — spawn roll once aggression ≥ 0.4 (chance scales to ~62% at agr 1). In range above player: telegraph (claws deploy, wings up) → locked vector dive. Miss = fly off screen (no loop). Hit = suicide explosion + boosted contact damage.
+
+### Files
+
+- `src/data/gameConfig.js` — `enemies.bat.aggression` + `diveBomb` knobs
+- `src/entities/Enemy.js` — cruise / telegraph / dive modes, claws, aggression look
+- `src/systems/CombatSystem.js` — distance→aggression, stat scale, dive collision
+
+### Balance knobs
+
+| Knob | Role |
+|------|------|
+| `startDistance` / `fullDistance` | When ramp begins / caps |
+| `diveBomb.minAggression` + chances | Who can dive |
+| `diveBomb.diveSpeed` | Dodge window (~10.5) |
+| `diveBomb.telegraphDuration` | Readability before commit |
+
+---
+
 ## 2026-07-18 — Procedural BGM (level 1 “Skyward Breeze”)
 
 ### Architecture

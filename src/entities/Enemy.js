@@ -8,6 +8,7 @@ import { gameConfig } from '../data/gameConfig.js';
  *   - mode: 'procedural'  — algorithmic mesh + wing flap + death burst (default when set)
  *   - mode: 'sprite'      — static texture (jpg/png) via ensureSprite
  *
+ * Aggression (0..1) scales with player distance: speed/HP/tint, then dive-bomb.
  * Death: alive → dying (VFX) → pool release. Collisions only while alive.
  */
 export class Enemy {
@@ -29,6 +30,27 @@ export class Enemy {
     this._baseX = 0;
     this._hitFlash = 0;
 
+    /** 0 = basic early bat, 1 = fully ramped (distance-driven at spawn) */
+    this.aggression = 0;
+    /**
+     * Flight mode:
+     *   cruise    — normal sine/straight approach
+     *   telegraph — claws out, wings up, brief pose before dive
+     *   dive      — locked vector toward player, no loop-back
+     */
+    this._flightMode = 'cruise';
+    /** Rolled at spawn: this bat may dive-bomb when in range */
+    this.canDiveBomb = false;
+    this._diveVx = 0;
+    this._diveVy = 0;
+    this._telegraphT = 0;
+    /** Cached colors for death FX (match live tint) */
+    this._liveColors = {
+      body: 0x2b1f38,
+      wing: 0x3d2a4f,
+      membrane: 0x4a3560,
+    };
+
     this.group = new THREE.Group();
     this.group.name = 'enemy';
     this.group.visible = false;
@@ -49,10 +71,22 @@ export class Enemy {
     this.wingL = null;
     /** @type {THREE.Group | null} */
     this.wingR = null;
+    /** @type {THREE.Group | null} */
+    this.claws = null;
     /** @type {THREE.Mesh[]} */
     this._bodyParts = [];
     /** @type {THREE.MeshStandardMaterial[]} */
     this._procMats = [];
+    /** Named materials for aggression recolor */
+    this._matByRole = {
+      body: null,
+      wing: null,
+      membrane: null,
+      ear: null,
+      belly: null,
+      eye: null,
+      claw: null,
+    };
 
     /** Death VFX containers (reused) */
     this._fxRoot = new THREE.Group();
@@ -70,6 +104,11 @@ export class Enemy {
 
     this._builtProcedural = false;
     this._procCfg = null;
+  }
+
+  /** True while locked onto a dive vector (suicide strike on hit). */
+  get isDiveBombing() {
+    return this._flightMode === 'dive' || this._flightMode === 'telegraph';
   }
 
   /**
@@ -169,6 +208,7 @@ export class Enemy {
     while (root.children.length) root.remove(root.children[0]);
     this._bodyParts = [];
     this._procMats = [];
+    this.claws = null;
 
     const s = p.scale ?? 1;
     const bodyColor = p.bodyColor ?? 0x2b1f38;
@@ -216,7 +256,35 @@ export class Enemy {
       emissiveIntensity: 0.55,
       roughness: 0.35,
     });
-    this._procMats.push(bodyMat, wingMat, membraneMat, earMat, bellyMat, eyeMat);
+    const clawMat = new THREE.MeshStandardMaterial({
+      color: 0x1a1218,
+      roughness: 0.45,
+      metalness: 0.15,
+      flatShading: true,
+    });
+    this._procMats.push(
+      bodyMat,
+      wingMat,
+      membraneMat,
+      earMat,
+      bellyMat,
+      eyeMat,
+      clawMat,
+    );
+    this._matByRole = {
+      body: bodyMat,
+      wing: wingMat,
+      membrane: membraneMat,
+      ear: earMat,
+      belly: bellyMat,
+      eye: eyeMat,
+      claw: clawMat,
+    };
+    this._liveColors = {
+      body: bodyColor,
+      wing: wingColor,
+      membrane: membraneColor,
+    };
 
     // --- Body: elongated / lean (real bats are furry tubes, not spheres) ---
     const body = new THREE.Mesh(
@@ -293,6 +361,13 @@ export class Enemy {
     root.add(footL, footR);
     this._bodyParts.push(footL, footR);
 
+    // Dive-bomb claws (hidden until telegraph/dive) — deploy from belly
+    this.claws = this._makeClaws(s, clawMat);
+    this.claws.position.set(0, -0.16 * s, 0.04 * s);
+    this.claws.scale.set(1, 0.01, 1);
+    this.claws.visible = false;
+    root.add(this.claws);
+
     // --- Wings dominate the silhouette (wide span vs lean body) ---
     this.wingL = this._makeWing(-1, s, wingMat, membraneMat);
     this.wingR = this._makeWing(1, s, wingMat, membraneMat);
@@ -303,6 +378,31 @@ export class Enemy {
     // Slight pitch so silhouette reads under 3/4 camera
     root.rotation.x = -0.35;
     root.scale.setScalar(1);
+  }
+
+  /**
+   * Pair of hooked talons under the body for dive-bomb telegraph.
+   * @param {number} s
+   * @param {THREE.Material} mat
+   */
+  _makeClaws(s, mat) {
+    const g = new THREE.Group();
+    g.name = 'claws';
+    const clawGeo = new THREE.ConeGeometry(0.028 * s, 0.14 * s, 4);
+    const tips = [
+      { x: -0.05, z: 0.02, rz: 0.35 },
+      { x: 0, z: 0.04, rz: 0 },
+      { x: 0.05, z: 0.02, rz: -0.35 },
+    ];
+    for (const t of tips) {
+      const claw = new THREE.Mesh(clawGeo, mat);
+      claw.position.set(t.x * s, -0.05 * s, t.z * s);
+      claw.rotation.x = Math.PI; // point downward
+      claw.rotation.z = t.rz;
+      g.add(claw);
+      this._bodyParts.push(claw);
+    }
+    return g;
   }
 
   /**
@@ -388,7 +488,9 @@ export class Enemy {
    * @param {number} opts.y
    * @param {number} [opts.z]
    * @param {'straight' | 'sine'} [opts.pattern]
-   * @param {object} [opts.stats] from gameConfig.enemies.bat
+   * @param {object} [opts.stats] from gameConfig.enemies.bat (already scaled)
+   * @param {number} [opts.aggression] 0..1 progress aggressiveness
+   * @param {boolean} [opts.canDiveBomb]
    */
   spawn(opts) {
     const stats = opts.stats ?? gameConfig.enemies.bat;
@@ -408,8 +510,16 @@ export class Enemy {
     this._hitFlash = 0;
     this._deathT = 0;
 
+    this.aggression = Math.max(0, Math.min(1, opts.aggression ?? 0));
+    this.canDiveBomb = !!opts.canDiveBomb;
+    this._flightMode = 'cruise';
+    this._diveVx = 0;
+    this._diveVy = 0;
+    this._telegraphT = 0;
+
     this._clearDeathFx();
     this._fxRoot.visible = false;
+    this._setClawsDeployed(0);
 
     // Restore living visuals
     if (this._visualMode === 'sprite' && this._useSprite && this._sprite) {
@@ -418,7 +528,19 @@ export class Enemy {
     } else {
       this._proceduralRoot.visible = true;
       if (this._sprite) this._sprite.visible = false;
+      this._applyAggressionLook(this.aggression);
       this._resetProcMaterials();
+    }
+
+    // Reset pose
+    if (this._proceduralRoot) {
+      this._proceduralRoot.rotation.x = -0.35;
+      this._proceduralRoot.rotation.z = 0;
+      this._proceduralRoot.rotation.y = 0;
+    }
+    if (this.wingL && this.wingR) {
+      this.wingL.rotation.set(0, 0.25, 0.15);
+      this.wingR.rotation.set(0, -0.25, -0.15);
     }
 
     this.group.position.set(opts.x, opts.y, opts.z ?? 0.1);
@@ -433,17 +555,293 @@ export class Enemy {
 
   _resetProcMaterials() {
     // Hit flash only tints body emissive; clear it on respawn
-    if (this._bodyParts[0]?.material?.emissive) {
+    if (this._matByRole.body?.emissive) {
+      this._matByRole.body.emissive.setHex(0x000000);
+    } else if (this._bodyParts[0]?.material?.emissive) {
       this._bodyParts[0].material.emissive.setHex(0x000000);
     }
   }
 
   /**
+   * Algorithmic aggression tint (readable under scene lighting):
+   *   0.00–0.55  base muted → vivid saturated purple
+   *   0.55–1.00  max purple → vivid dark crimson / blood red
+   *
+   * Uses HSL shifts + mid brightness so colors don't collapse to black.
+   * @param {number} agr 0..1
+   */
+  _applyAggressionLook(agr) {
+    const p = this._procCfg ?? {};
+    const t = Math.max(0, Math.min(1, agr));
+
+    // Anchor hexes (skin defaults)
+    const baseBody = p.bodyColor ?? 0x2b1f38;
+    const baseWing = p.wingColor ?? 0x3d2a4f;
+    const baseMem = p.membraneColor ?? 0x4a3560;
+    const baseBelly = p.bellyColor ?? 0x4a3a55;
+    const baseEar = p.earColor ?? 0x241830;
+    const baseEye = p.eyeColor ?? 0xff3355;
+    const baseClaw = 0x1a1218;
+
+    // Exact skin colors for early vanilla bats (no HSL drift)
+    if (t < 0.02) {
+      this._liveColors = {
+        body: baseBody,
+        wing: baseWing,
+        membrane: baseMem,
+      };
+      const roles = this._matByRole;
+      if (roles.body) roles.body.color.setHex(baseBody);
+      if (roles.wing) roles.wing.color.setHex(baseWing);
+      if (roles.membrane) {
+        roles.membrane.color.setHex(baseMem);
+        if (roles.membrane.emissive) {
+          roles.membrane.emissive.setHex(0x000000);
+          roles.membrane.emissiveIntensity = 0;
+        }
+      }
+      if (roles.belly) roles.belly.color.setHex(baseBelly);
+      if (roles.ear) roles.ear.color.setHex(baseEar);
+      if (roles.eye) {
+        roles.eye.color.setHex(baseEye);
+        roles.eye.emissive.setHex(baseEye);
+        roles.eye.emissiveIntensity = 0.55;
+      }
+      if (roles.claw) roles.claw.color.setHex(baseClaw);
+      return;
+    }
+
+    // Phase A: push toward electric / royal purple (high sat, mid value)
+    // Phase B: max purple → dark intimidating crimson (cool blood-red, not orange)
+    const purpleHue = 0.78; // ~magenta-purple
+    // Slightly cool of pure red (0.0) — warm hues read orange under sky light
+    const redHue = 0.985;
+
+    let body;
+    let wing;
+    let membrane;
+    let belly;
+    let ear;
+    let eye;
+    let claw;
+
+    if (t <= 0.55) {
+      const u = t / 0.55; // 0..1 within purple ramp
+      // Ease so early aggression already reads a bit purple
+      const k = u * u * (3 - 2 * u);
+      body = this._shiftTowardHue(baseBody, purpleHue, k, {
+        satBoost: 0.55 * k,
+        valBoost: 0.12 * k,
+        valFloor: 0.18,
+      });
+      wing = this._shiftTowardHue(baseWing, purpleHue, k, {
+        satBoost: 0.65 * k,
+        valBoost: 0.18 * k,
+        valFloor: 0.22,
+      });
+      // Membrane is the big silhouette read — push hardest
+      membrane = this._shiftTowardHue(baseMem, purpleHue + 0.02, k, {
+        satBoost: 0.75 * k,
+        valBoost: 0.28 * k,
+        valFloor: 0.32,
+      });
+      belly = this._shiftTowardHue(baseBelly, purpleHue, k * 0.85, {
+        satBoost: 0.45 * k,
+        valBoost: 0.15 * k,
+        valFloor: 0.25,
+      });
+      ear = this._shiftTowardHue(baseEar, purpleHue, k * 0.7, {
+        satBoost: 0.35 * k,
+        valBoost: 0.08 * k,
+        valFloor: 0.12,
+      });
+      eye = this._shiftTowardHue(baseEye, 0.9, k, {
+        satBoost: 0.15 * k,
+        valBoost: 0.05 * k,
+        valFloor: 0.55,
+      });
+      claw = this._hslColor(purpleHue, 0.35 + 0.4 * k, 0.12 + 0.1 * k);
+    } else {
+      const u = (t - 0.55) / 0.45; // 0..1 within red ramp
+      const k = u * u * (3 - 2 * u);
+      // Explicit dark-crimson targets (readable but not bright/orange)
+      const darkRed = {
+        body: this._hslColor(redHue, 0.72, 0.16),
+        wing: this._hslColor(redHue, 0.68, 0.2),
+        membrane: this._hslColor(redHue, 0.78, 0.28),
+        belly: this._hslColor(redHue, 0.55, 0.22),
+        ear: this._hslColor(redHue, 0.55, 0.1),
+        eye: this._hslColor(0.0, 0.9, 0.48), // cold blood-red glow
+        claw: this._hslColor(redHue, 0.5, 0.1),
+      };
+      // Start from the “max purple” look we would have at t=0.55
+      const maxPurp = {
+        body: this._shiftTowardHue(baseBody, purpleHue, 1, {
+          satBoost: 0.55,
+          valBoost: 0.12,
+          valFloor: 0.18,
+        }),
+        wing: this._shiftTowardHue(baseWing, purpleHue, 1, {
+          satBoost: 0.65,
+          valBoost: 0.18,
+          valFloor: 0.22,
+        }),
+        membrane: this._shiftTowardHue(baseMem, purpleHue + 0.02, 1, {
+          satBoost: 0.75,
+          valBoost: 0.28,
+          valFloor: 0.32,
+        }),
+        belly: this._shiftTowardHue(baseBelly, purpleHue, 0.85, {
+          satBoost: 0.45,
+          valBoost: 0.15,
+          valFloor: 0.25,
+        }),
+        ear: this._shiftTowardHue(baseEar, purpleHue, 0.7, {
+          satBoost: 0.35,
+          valBoost: 0.08,
+          valFloor: 0.12,
+        }),
+        eye: this._shiftTowardHue(baseEye, 0.9, 1, {
+          satBoost: 0.15,
+          valBoost: 0.05,
+          valFloor: 0.55,
+        }),
+        claw: this._hslColor(purpleHue, 0.75, 0.22),
+      };
+      body = this._lerpHex(maxPurp.body, darkRed.body, k);
+      wing = this._lerpHex(maxPurp.wing, darkRed.wing, k);
+      membrane = this._lerpHex(maxPurp.membrane, darkRed.membrane, k);
+      belly = this._lerpHex(maxPurp.belly, darkRed.belly, k);
+      ear = this._lerpHex(maxPurp.ear, darkRed.ear, k);
+      eye = this._lerpHex(maxPurp.eye, darkRed.eye, k);
+      claw = this._lerpHex(maxPurp.claw, darkRed.claw, k);
+    }
+
+    this._liveColors = { body, wing, membrane };
+
+    const roles = this._matByRole;
+    if (roles.body) roles.body.color.setHex(body);
+    if (roles.wing) roles.wing.color.setHex(wing);
+    if (roles.membrane) {
+      roles.membrane.color.setHex(membrane);
+      // Slight emissive so membrane color pops against sky
+      if (roles.membrane.emissive) {
+        const ec = new THREE.Color(membrane);
+        // Red phase: pull emissive cooler/darker so it doesn't glow orange
+        if (t > 0.55) {
+          ec.offsetHSL(0, 0, -0.08);
+        }
+        roles.membrane.emissive.copy(ec);
+        // Cap emissive on reds — high glow + warm light reads as orange
+        const glow =
+          t <= 0.55 ? 0.12 + t * 0.28 : 0.1 + (1 - t) * 0.12 + 0.08;
+        roles.membrane.emissiveIntensity = glow;
+      }
+    }
+    if (roles.belly) roles.belly.color.setHex(belly);
+    if (roles.ear) roles.ear.color.setHex(ear);
+    if (roles.eye) {
+      roles.eye.color.setHex(eye);
+      roles.eye.emissive.setHex(eye);
+      roles.eye.emissiveIntensity = 0.55 + t * 0.35;
+    }
+    if (roles.claw) roles.claw.color.setHex(claw);
+  }
+
+  /**
+   * Shift a hex color's hue toward `targetHue`, optionally boost sat/value.
+   * @param {number} hex
+   * @param {number} targetHue 0..1
+   * @param {number} amount 0..1 blend of hue toward target
+   * @param {{ satBoost?: number, valBoost?: number, valFloor?: number, valCap?: number }} [opts]
+   * @returns {number} hex
+   */
+  _shiftTowardHue(hex, targetHue, amount, opts = {}) {
+    const c = new THREE.Color(hex);
+    const hsl = { h: 0, s: 0, l: 0 };
+    c.getHSL(hsl);
+    // THREE uses l as lightness; treat as value-ish for flat-shaded bats
+    const a = Math.max(0, Math.min(1, amount));
+    // Shortest hue arc
+    let dh = targetHue - hsl.h;
+    if (dh > 0.5) dh -= 1;
+    if (dh < -0.5) dh += 1;
+    const h = (hsl.h + dh * a + 1) % 1;
+    let s = Math.min(1, hsl.s + (opts.satBoost ?? 0));
+    const cap = opts.valCap ?? 0.72;
+    let l = Math.min(
+      cap,
+      Math.max(opts.valFloor ?? 0.1, hsl.l + (opts.valBoost ?? 0)),
+    );
+    // Aggression always lifts saturation so dark greys become colored
+    s = Math.min(1, Math.max(s, 0.15 + a * 0.45));
+    c.setHSL(h, s, l);
+    return c.getHex();
+  }
+
+  /**
+   * @param {number} h 0..1
+   * @param {number} s 0..1
+   * @param {number} l 0..1
+   * @returns {number} hex
+   */
+  _hslColor(h, s, l) {
+    return new THREE.Color().setHSL(h, s, l).getHex();
+  }
+
+  /**
+   * @param {number} a hex
+   * @param {number} b hex
+   * @param {number} t 0..1
+   * @returns {number} hex
+   */
+  _lerpHex(a, b, t) {
+    const ca = new THREE.Color(a);
+    const cb = new THREE.Color(b);
+    ca.lerp(cb, Math.max(0, Math.min(1, t)));
+    return ca.getHex();
+  }
+
+  /**
+   * @param {number} amount 0 = retracted, 1 = fully deployed
+   */
+  _setClawsDeployed(amount) {
+    if (!this.claws) return;
+    const a = Math.max(0, Math.min(1, amount));
+    if (a <= 0.02) {
+      this.claws.visible = false;
+      this.claws.scale.set(1, 0.01, 1);
+      return;
+    }
+    this.claws.visible = true;
+    // Grow downward
+    this.claws.scale.set(1, 0.15 + a * 0.95, 1);
+  }
+
+  /**
+   * Begin dive-bomb telegraph, then lock direction toward target.
+   * @param {{ x: number, y: number }} target player position (focus-local)
+   */
+  _beginDiveBomb(target) {
+    if (this._flightMode !== 'cruise') return;
+    this._flightMode = 'telegraph';
+    this._telegraphT = 0;
+
+    // Aim slightly ahead of player on Y (they're often moving); lock on commit
+    const dx = target.x - this.group.position.x;
+    const dy = target.y - this.group.position.y;
+    const len = Math.hypot(dx, dy) || 1;
+    this._diveVx = dx / len;
+    this._diveVy = dy / len;
+  }
+
+  /**
    * @param {number} dt
-   * @param {{ minY: number }} cull — kill if below view
+   * @param {{ minY: number, maxY?: number, minX?: number, maxX?: number }} cull
+   * @param {{ x: number, y: number } | null} [target] player position for dive-bomb
    * @returns {boolean} still active (alive or dying with FX)
    */
-  update(dt, cull) {
+  update(dt, cull, target = null) {
     if (this.dying) {
       return this._updateDeath(dt);
     }
@@ -451,6 +849,41 @@ export class Enemy {
 
     this.age += dt;
 
+    if (this._flightMode === 'telegraph') {
+      this._updateTelegraph(dt, target);
+    } else if (this._flightMode === 'dive') {
+      this._updateDive(dt);
+    } else {
+      this._updateCruise(dt, target);
+    }
+
+    this._updateHitFlash(dt);
+
+    // Cull: cruise only cares about bottom; dive flies off any edge and stays gone
+    if (this._flightMode === 'dive') {
+      const pad = 2.5;
+      const minX = (cull.minX ?? -20) - pad;
+      const maxX = (cull.maxX ?? 20) + pad;
+      const minY = cull.minY - pad;
+      const maxY = (cull.maxY ?? 20) + 6;
+      const { x, y } = this.group.position;
+      if (y < minY || y > maxY || x < minX || x > maxX) {
+        this.kill();
+        return false;
+      }
+    } else if (this.group.position.y < cull.minY) {
+      this.kill();
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * Normal approach flight (+ optional dive trigger).
+   * @param {number} dt
+   * @param {{ x: number, y: number } | null} target
+   */
+  _updateCruise(dt, target) {
     // Fly toward player (down the playfield, -Y)
     this.group.position.y -= this.speed * dt;
 
@@ -469,48 +902,138 @@ export class Enemy {
 
     // Wing flap (procedural)
     if (this._proceduralRoot.visible && this.wingL && this.wingR) {
-      const flapSpeed = 16;
+      const flapSpeed = 16 + this.aggression * 4;
       const flap = Math.sin(this.age * flapSpeed + this._phase) * 0.72;
-      // Up/down flap around local X (horizontal wing hinge)
       this.wingL.rotation.x = flap * 0.35;
       this.wingR.rotation.x = flap * 0.35;
-      // Spread / fold around Z
       this.wingL.rotation.z = 0.15 + flap * 0.55;
       this.wingR.rotation.z = -0.15 - flap * 0.55;
-      // Slight Y twist for organic motion
       this.wingL.rotation.y = 0.25 + Math.sin(this.age * flapSpeed * 0.5) * 0.12;
       this.wingR.rotation.y =
         -0.25 - Math.sin(this.age * flapSpeed * 0.5) * 0.12;
-      // Tiny body roll with flap
       this._proceduralRoot.rotation.z =
         Math.sin(this.age * flapSpeed * 0.5 + this._phase) * 0.08;
+      this._proceduralRoot.rotation.x = -0.35;
     }
 
-    if (this._hitFlash > 0) {
-      this._hitFlash -= dt;
-      const t = Math.max(0, this._hitFlash / 0.12);
-      if (this._flashMat) {
-        this._flashMat.color.setRGB(1, 1 - t * 0.5, 1 - t * 0.5);
-      }
-      if (this._proceduralRoot.visible && this._bodyParts[0]) {
-        const bm = this._bodyParts[0].material;
-        if (bm.emissive) {
-          bm.emissive.setRGB(t * 0.9, t * 0.15, t * 0.15);
+    this._setClawsDeployed(0);
+
+    // Dive-bomb window: aggressive divers only, when above the player
+    if (this.canDiveBomb && target && this.age >= this._diveMinAge()) {
+      const dy = this.group.position.y - target.y;
+      const diveCfg = gameConfig.enemies.bat.aggression?.diveBomb;
+      const yMin = diveCfg?.triggerYAbovePlayer ?? 1.1;
+      const yMax = diveCfg?.triggerYMaxAbove ?? 7.5;
+      if (dy >= yMin && dy <= yMax) {
+        // Small continuous chance while in the band (higher agr = more eager)
+        const eager = 0.35 + this.aggression * 1.4;
+        if (Math.random() < eager * dt) {
+          this._beginDiveBomb(target);
         }
       }
-      if (this._hitFlash <= 0) {
-        if (this._flashMat) this._flashMat.color.setHex(0xffffff);
-        if (this._bodyParts[0]?.material?.emissive) {
-          this._bodyParts[0].material.emissive.setHex(0x000000);
-        }
-      }
+    }
+  }
+
+  _diveMinAge() {
+    return gameConfig.enemies.bat.aggression?.diveBomb?.minAge ?? 0.55;
+  }
+
+  /**
+   * Claws out, wings angled up — then commit to dive vector.
+   * @param {number} dt
+   * @param {{ x: number, y: number } | null} target
+   */
+  _updateTelegraph(dt, target) {
+    const diveCfg = gameConfig.enemies.bat.aggression?.diveBomb;
+    const dur = diveCfg?.telegraphDuration ?? 0.28;
+    this._telegraphT += dt;
+    const u = Math.min(1, this._telegraphT / dur);
+
+    // Hover slightly (slow descent) while posing
+    this.group.position.y -= this.speed * 0.25 * dt;
+    this.group.position.z = 0.12 + u * 0.06;
+
+    // Refresh aim once mid-telegraph so player position is fresher
+    if (target && this._telegraphT < dur * 0.65) {
+      const dx = target.x - this.group.position.x;
+      const dy = target.y - this.group.position.y;
+      const len = Math.hypot(dx, dy) || 1;
+      this._diveVx = dx / len;
+      this._diveVy = dy / len;
     }
 
-    if (this.group.position.y < cull.minY) {
-      this.kill();
-      return false;
+    this._setClawsDeployed(u);
+
+    if (this._proceduralRoot.visible && this.wingL && this.wingR) {
+      // Wings sweep upward / back (dive silhouette)
+      const up = u * 0.95;
+      this.wingL.rotation.x = -0.15 - up * 0.85;
+      this.wingR.rotation.x = -0.15 - up * 0.85;
+      this.wingL.rotation.z = 0.35 + up * 0.55;
+      this.wingR.rotation.z = -0.35 - up * 0.55;
+      this.wingL.rotation.y = 0.15;
+      this.wingR.rotation.y = -0.15;
+      // Body pitches forward into the dive
+      this._proceduralRoot.rotation.x = -0.35 - up * 0.55;
+      this._proceduralRoot.rotation.z =
+        Math.atan2(this._diveVx, -this._diveVy) * 0.35 * u;
     }
-    return true;
+
+    if (this._telegraphT >= dur) {
+      this._flightMode = 'dive';
+      // Final aim lock
+      if (target) {
+        const dx = target.x - this.group.position.x;
+        const dy = target.y - this.group.position.y;
+        const len = Math.hypot(dx, dy) || 1;
+        this._diveVx = dx / len;
+        this._diveVy = dy / len;
+      }
+    }
+  }
+
+  /**
+   * Full-speed locked dive — no course correction, leave the screen if miss.
+   * @param {number} dt
+   */
+  _updateDive(dt) {
+    const diveCfg = gameConfig.enemies.bat.aggression?.diveBomb;
+    const diveSpeed = diveCfg?.diveSpeed ?? 10.5;
+    this.group.position.x += this._diveVx * diveSpeed * dt;
+    this.group.position.y += this._diveVy * diveSpeed * dt;
+    this.group.position.z = 0.14;
+
+    this._setClawsDeployed(1);
+
+    if (this._proceduralRoot.visible && this.wingL && this.wingR) {
+      // Hold dive pose; subtle vibration
+      const vib = Math.sin(this.age * 40) * 0.04;
+      this.wingL.rotation.x = -1.0 + vib;
+      this.wingR.rotation.x = -1.0 - vib;
+      this.wingL.rotation.z = 0.9;
+      this.wingR.rotation.z = -0.9;
+      this._proceduralRoot.rotation.x = -0.95;
+      this._proceduralRoot.rotation.z =
+        Math.atan2(this._diveVx, -this._diveVy || 0.001) * 0.45;
+    }
+  }
+
+  /** @param {number} dt */
+  _updateHitFlash(dt) {
+    if (this._hitFlash <= 0) return;
+    this._hitFlash -= dt;
+    const t = Math.max(0, this._hitFlash / 0.12);
+    if (this._flashMat) {
+      this._flashMat.color.setRGB(1, 1 - t * 0.5, 1 - t * 0.5);
+    }
+    const bodyMat = this._matByRole.body ?? this._bodyParts[0]?.material;
+    if (this._proceduralRoot.visible && bodyMat?.emissive) {
+      bodyMat.emissive.setRGB(t * 0.9, t * 0.15, t * 0.15);
+    }
+    if (this._hitFlash <= 0) {
+      if (this._flashMat) this._flashMat.color.setHex(0xffffff);
+      if (bodyMat?.emissive) bodyMat.emissive.setHex(0x000000);
+    }
   }
 
   /**
@@ -524,8 +1047,9 @@ export class Enemy {
     if (this._flashMat) {
       this._flashMat.color.setRGB(1, 0.4, 0.4);
     }
-    if (this._bodyParts[0]?.material?.emissive) {
-      this._bodyParts[0].material.emissive.setRGB(0.9, 0.2, 0.15);
+    const bodyMat = this._matByRole.body ?? this._bodyParts[0]?.material;
+    if (bodyMat?.emissive) {
+      bodyMat.emissive.setRGB(0.9, 0.2, 0.15);
     }
     if (this.health <= 0) {
       this.startDeath();
@@ -541,12 +1065,14 @@ export class Enemy {
     if (this.dying) return;
     this.alive = false;
     this.dying = true;
+    this._flightMode = 'cruise';
     this._deathT = 0;
     this._deathDuration = 0.55;
 
     // Hide living presentation
     this._proceduralRoot.visible = false;
     if (this._sprite) this._sprite.visible = false;
+    this._setClawsDeployed(0);
 
     this._spawnDeathFx();
     this._fxRoot.visible = true;
@@ -558,6 +1084,9 @@ export class Enemy {
   kill() {
     this.alive = false;
     this.dying = false;
+    this._flightMode = 'cruise';
+    this.canDiveBomb = false;
+    this._setClawsDeployed(0);
     this._clearDeathFx();
     this._fxRoot.visible = false;
     this.group.visible = false;
@@ -567,9 +1096,11 @@ export class Enemy {
     this._clearDeathFx();
 
     const s = this._procCfg?.scale ?? 1;
-    const bodyCol = this._procCfg?.bodyColor ?? 0x2b1f38;
-    const wingCol = this._procCfg?.wingColor ?? 0x3d2a4f;
-    const memCol = this._procCfg?.membraneColor ?? 0x4a3560;
+    // Match the live aggression tint so debris matches the bat that died
+    const bodyCol = this._liveColors?.body ?? this._procCfg?.bodyColor ?? 0x2b1f38;
+    const wingCol = this._liveColors?.wing ?? this._procCfg?.wingColor ?? 0x3d2a4f;
+    const memCol =
+      this._liveColors?.membrane ?? this._procCfg?.membraneColor ?? 0x4a3560;
 
     // --- Central flash ---
     const flashMat = new THREE.MeshBasicMaterial({

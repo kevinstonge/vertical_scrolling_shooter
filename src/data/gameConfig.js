@@ -85,6 +85,64 @@ export const gameConfig = {
       pattern: 'sine',
       sineAmplitude: 1.35,
       sineFrequency: 2.1,
+      /**
+       * Progress-scaled aggression. Distance expands the *range* of aggression
+       * a spawn can roll — not a single fixed value. Early: only basic.
+       * Late: mix of basic → purple → red (biased high, basic still possible).
+       */
+      aggression: {
+        /**
+         * Distance before mix expands / where ceiling hits 1.0.
+         * Intentionally snappy so purple → red mix shows up within a short run.
+         */
+        startDistance: 10,
+        fullDistance: 110,
+        /**
+         * Mix sampling within [0, ceiling(progress)]:
+         *   basicChance* — flat chance of agr = 0 (vanilla black bat)
+         *   bias*        — power on random for the non-basic draw;
+         *                  >1 favors low agr, <1 favors high agr
+         */
+        mix: {
+          /** At full progress, still this chance of a pure basic bat */
+          basicChanceAtStart: 0.85,
+          basicChanceAtFull: 0.16,
+          /** Power for U^bias * ceiling (after basic roll fails) */
+          biasAtStart: 2.1,
+          biasAtFull: 0.5,
+        },
+        /** Multipliers at aggression = 1 (linear from 1.0 at agr = 0) */
+        maxSpeedMul: 1.42,
+        maxHealthMul: 1.65,
+        maxScoreMul: 1.8,
+        maxContactMul: 1.25,
+        /**
+         * Dive-bomb (suicide dive at the player).
+         * Only considered once aggression ≥ minAggression.
+         * Chance is rolled at spawn; actual dive triggers when in range.
+         */
+        diveBomb: {
+          minAggression: 0.4,
+          /** Chance at minAggression that a bat is a “diver” type */
+          chanceAtMin: 0.12,
+          /** Chance at aggression = 1 */
+          chanceAtMax: 0.62,
+          /** Brief pose before committing direction (wings up, claws out) */
+          telegraphDuration: 0.28,
+          /** Locked dive speed (dodgeable but urgent) */
+          diveSpeed: 10.5,
+          /** Don’t dive immediately on spawn */
+          minAge: 0.55,
+          /**
+           * Only consider diving when bat is this far above the player (Y).
+           * Too close → already past the window; too far → wait.
+           */
+          triggerYAbovePlayer: 1.1,
+          triggerYMaxAbove: 7.5,
+          /** Contact damage multiplier while diving (suicide strike) */
+          contactMul: 1.35,
+        },
+      },
     },
   },
 
@@ -145,8 +203,15 @@ export const gameConfig = {
 
   spawner: {
     initialDelay: 1.2,
+    /** Base delay between bat spawns early on */
     interval: 1.15,
+    /**
+     * Progress (same distance curve as bat aggression) shortens spawn delay
+     * and raises the active cap slightly — denser, not a flood.
+     */
+    intervalAtFull: 0.78,
     maxActive: 16,
+    maxActiveAtFull: 22,
   },
 
   segments: {

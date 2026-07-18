@@ -48,7 +48,8 @@ export class CombatSystem {
         return e;
       },
       (e) => e.kill(),
-      16,
+      // Prefill past maxActiveAtFull so late-game density doesn't hitch
+      gameConfig.spawner.maxActiveAtFull ?? gameConfig.spawner.maxActive ?? 22,
     );
 
     this.meat = new ObjectPool(
@@ -118,22 +119,30 @@ export class CombatSystem {
     }
     for (const p of toReleaseP) this.projectiles.release(p);
 
-    // --- Spawn bats ---
+    // --- Spawn bats (interval + cap scale gently with progress) ---
     this._spawnTimer -= dt;
-    if (
-      this._spawnTimer <= 0 &&
-      this.enemies.activeCount < gameConfig.spawner.maxActive
-    ) {
+    const progress = this._distanceProgress(player.distance ?? 0);
+    const maxActive = this._spawnMaxActive(progress);
+    if (this._spawnTimer <= 0 && this.enemies.activeCount < maxActive) {
       this._spawnBat(player, bounds);
-      this._spawnTimer = gameConfig.spawner.interval;
+      this._spawnTimer = this._spawnInterval(progress);
     }
 
     // --- Enemies (alive + dying death-FX) ---
-    const cullY = bounds.minY - 3;
+    const cull = {
+      minY: bounds.minY - 3,
+      maxY: bounds.maxY,
+      minX: bounds.minX,
+      maxX: bounds.maxX,
+    };
+    const playerPos = {
+      x: player.group.position.x,
+      y: player.group.position.y,
+    };
     const toReleaseE = [];
     for (const e of this.enemies.active()) {
       // Cull only living enemies that leave the view; dying ones finish VFX in place
-      if (!e.update(dt, { minY: cullY })) {
+      if (!e.update(dt, cull, playerPos)) {
         toReleaseE.push(e);
       }
     }
@@ -142,7 +151,7 @@ export class CombatSystem {
     // --- Meat pickups (fall, pulse, expire) ---
     const toReleaseM = [];
     for (const m of this.meat.active()) {
-      if (!m.update(dt, { minY: cullY })) {
+      if (!m.update(dt, { minY: cull.minY })) {
         toReleaseM.push(m);
       }
     }
@@ -178,7 +187,7 @@ export class CombatSystem {
       }
     }
 
-    // --- Collisions: player ↔ enemy (mutual damage; body-check hurts bats less) ---
+    // --- Collisions: player ↔ enemy (mutual damage; dive-bomb = suicide hit) ---
     if (player._invuln <= 0) {
       for (const e of [...this.enemies.active()]) {
         if (!e.alive) continue;
@@ -192,6 +201,30 @@ export class CombatSystem {
             e.radius,
           )
         ) {
+          // Dive-bomb: bat sacrifices itself on impact (no partial body scrape)
+          if (e.isDiveBombing) {
+            const diveMul =
+              gameConfig.enemies.bat.aggression?.diveBomb?.contactMul ?? 1.35;
+            const dmg = Math.round(
+              (e.contactDamage ?? gameConfig.player.collisionDamageToPlayer) *
+                diveMul,
+            );
+            e.startDeath();
+            this.events.emit('enemy:hit', {
+              weapon: 'dive',
+              damage: e.maxHealth,
+              power: weaponPowerFromDamage(e.maxHealth),
+              enemyType: e.type,
+              enemyMaxHealth: e.maxHealth,
+              killed: true,
+            });
+            this._onEnemyKilled(e);
+            playerDied = player.damage(dmg) || playerDied;
+            this._shake = Math.max(this._shake, 0.32);
+            this.events.emit('player:hurt', { amount: dmg, source: 'dive' });
+            break;
+          }
+
           const bodyDmg = gameConfig.player.collisionDamageToEnemy;
           const bodyPower = weaponPowerFromDamage(bodyDmg);
           const batDied = e.takeDamage(bodyDmg);
@@ -302,7 +335,11 @@ export class CombatSystem {
    * @param {{ minX: number, maxX: number, maxY: number }} bounds
    */
   _spawnBat(player, bounds) {
-    const stats = gameConfig.enemies.bat;
+    const base = gameConfig.enemies.bat;
+    const agr = this._sampleBatAggression(player.distance ?? 0);
+    const stats = this._scaleBatStats(base, agr);
+    const canDiveBomb = this._rollDiveBomb(agr);
+
     const margin = 0.8;
     const minX = bounds.minX + margin;
     const maxX = bounds.maxX - margin;
@@ -312,7 +349,134 @@ export class CombatSystem {
     const pattern = Math.random() < 0.55 ? 'sine' : 'straight';
 
     const e = this.enemies.acquire();
-    e.spawn({ type: 'bat', x, y, z: 0.1, pattern, stats });
+    e.spawn({
+      type: 'bat',
+      x,
+      y,
+      z: 0.1,
+      pattern,
+      stats,
+      aggression: agr,
+      canDiveBomb,
+    });
+  }
+
+  /**
+   * Journey progress 0..1 from player.distance (smoothstep).
+   * Shared by aggression mix ceiling and spawn density.
+   * @param {number} distance
+   * @returns {number}
+   */
+  _distanceProgress(distance) {
+    const cfg = gameConfig.enemies.bat.aggression;
+    if (!cfg) return 0;
+    const start = cfg.startDistance ?? 70;
+    const full = cfg.fullDistance ?? 750;
+    if (distance <= start) return 0;
+    if (distance >= full) return 1;
+    const t = (distance - start) / Math.max(1, full - start);
+    return t * t * (3 - 2 * t); // smoothstep
+  }
+
+  /**
+   * Sample one bat's aggression from an expanding mix.
+   * - Ceiling grows with progress (early: only basics; later: up to red).
+   * - Weighted so late game favors high agr, but basic still rolls.
+   * @param {number} distance
+   * @returns {number} 0..1
+   */
+  _sampleBatAggression(distance) {
+    const progress = this._distanceProgress(distance);
+    const ceiling = progress; // expanding max aggression
+    if (ceiling <= 0.001) return 0;
+
+    const mix = gameConfig.enemies.bat.aggression?.mix ?? {};
+    const basicChance = this._lerp(
+      mix.basicChanceAtStart ?? 0.85,
+      mix.basicChanceAtFull ?? 0.16,
+      progress,
+    );
+    if (Math.random() < basicChance) return 0;
+
+    // Non-basic: power-bias within [0, ceiling]
+    // bias > 1 → more low agr; bias < 1 → more high agr
+    const bias = this._lerp(
+      mix.biasAtStart ?? 2.1,
+      mix.biasAtFull ?? 0.5,
+      progress,
+    );
+    const u = Math.pow(Math.random(), Math.max(0.05, bias));
+    return Math.min(1, u * ceiling);
+  }
+
+  /**
+   * Spawn delay for current progress (shorter later).
+   * @param {number} progress 0..1
+   */
+  _spawnInterval(progress) {
+    const s = gameConfig.spawner;
+    const start = s.interval ?? 1.15;
+    const end = s.intervalAtFull ?? start * 0.7;
+    return this._lerp(start, end, progress);
+  }
+
+  /**
+   * Active enemy cap for current progress.
+   * @param {number} progress 0..1
+   */
+  _spawnMaxActive(progress) {
+    const s = gameConfig.spawner;
+    const start = s.maxActive ?? 16;
+    const end = s.maxActiveAtFull ?? start;
+    return Math.round(this._lerp(start, end, progress));
+  }
+
+  /**
+   * @param {number} a
+   * @param {number} b
+   * @param {number} t
+   */
+  _lerp(a, b, t) {
+    const u = Math.max(0, Math.min(1, t));
+    return a + (b - a) * u;
+  }
+
+  /**
+   * @param {typeof gameConfig.enemies.bat} base
+   * @param {number} agr 0..1
+   */
+  _scaleBatStats(base, agr) {
+    const cfg = base.aggression ?? {};
+    const a = Math.max(0, Math.min(1, agr));
+    const speedMul = 1 + a * ((cfg.maxSpeedMul ?? 1.42) - 1);
+    const healthMul = 1 + a * ((cfg.maxHealthMul ?? 1.65) - 1);
+    const scoreMul = 1 + a * ((cfg.maxScoreMul ?? 1.8) - 1);
+    const contactMul = 1 + a * ((cfg.maxContactMul ?? 1.25) - 1);
+    return {
+      ...base,
+      health: Math.round(base.health * healthMul),
+      speed: base.speed * speedMul,
+      score: Math.round(base.score * scoreMul),
+      contactDamage: Math.round(base.contactDamage * contactMul),
+    };
+  }
+
+  /**
+   * Spawn-time roll: can this bat dive-bomb later?
+   * Tied to aggression — low agr never, high agr often.
+   * @param {number} agr
+   * @returns {boolean}
+   */
+  _rollDiveBomb(agr) {
+    const dive = gameConfig.enemies.bat.aggression?.diveBomb;
+    if (!dive) return false;
+    const minA = dive.minAggression ?? 0.4;
+    if (agr < minA) return false;
+    const t = (agr - minA) / Math.max(0.001, 1 - minA);
+    const chance =
+      (dive.chanceAtMin ?? 0.12) +
+      t * ((dive.chanceAtMax ?? 0.62) - (dive.chanceAtMin ?? 0.12));
+    return Math.random() < chance;
   }
 
   /**
