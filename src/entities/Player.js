@@ -193,14 +193,24 @@ export class Player {
 
   /**
    * @param {number} dt
-   * @param {{ moveX: number, moveY: number }} input
+   * @param {{ moveX: number, moveY: number, touchTarget?: { x: number, y: number } | null }} input
    * @param {{ minX: number, maxX: number, minY: number, maxY: number } | { halfWidth: number, minY: number, maxY: number }} bounds
    * @param {number} scrollSpeed
    */
   update(dt, input, bounds, scrollSpeed) {
     const sp = this.moveSpeed;
-    this.group.position.x += input.moveX * sp * dt;
-    this.group.position.y += input.moveY * sp * dt;
+    const prevX = this.group.position.x;
+    const prevY = this.group.position.y;
+
+    // Mobile follow-finger: snap to converted world target (set by Game).
+    // Desktop / gamepad / keyboard: velocity axes as before.
+    if (input.touchTarget) {
+      this.group.position.x = input.touchTarget.x;
+      this.group.position.y = input.touchTarget.y;
+    } else {
+      this.group.position.x += input.moveX * sp * dt;
+      this.group.position.y += input.moveY * sp * dt;
+    }
 
     // Prefer explicit edges (view frustum). halfWidth is a legacy fallback.
     const minX =
@@ -222,12 +232,20 @@ export class Player {
       maxY,
     );
 
-    // Bank into movement (subtle on sprites; stronger on procedural)
+    // Bank from actual motion (works for both velocity and follow-finger)
+    const inv = 1 / Math.max(dt * sp, 1e-4);
+    let mx = input.touchTarget
+      ? THREE.MathUtils.clamp((this.group.position.x - prevX) * inv, -1, 1)
+      : input.moveX;
+    let my = input.touchTarget
+      ? THREE.MathUtils.clamp((this.group.position.y - prevY) * inv, -1, 1)
+      : input.moveY;
+
     const bank = this._useSprites ? 0.22 : 0.45;
-    const targetTiltZ = -input.moveX * bank;
+    const targetTiltZ = -mx * bank;
     const targetTiltX = this._useSprites
-      ? input.moveY * 0.05
-      : -0.25 + input.moveY * 0.15;
+      ? my * 0.05
+      : -0.25 + my * 0.15;
     this._tiltZ = THREE.MathUtils.damp(this._tiltZ, targetTiltZ, 8, dt);
     this._tiltX = THREE.MathUtils.damp(this._tiltX, targetTiltX, 8, dt);
 
@@ -254,7 +272,7 @@ export class Player {
 
     if (this._invuln > 0) this._invuln -= dt;
 
-    this.distance += scrollSpeed * dt + Math.max(0, input.moveY) * 2 * dt;
+    this.distance += scrollSpeed * dt + Math.max(0, my) * 2 * dt;
   }
 
   /**

@@ -43,6 +43,9 @@ export class Game {
     this._camLook = new THREE.Vector3();
     this._focusWorld = new THREE.Vector3();
 
+    /** Grab offset so follow-finger doesn't jump the ship under the thumb */
+    this._touchGrabOffset = { x: 0, y: 0 };
+
     this._initRenderer();
     this._initScene();
     this._initPlayer();
@@ -171,6 +174,12 @@ export class Game {
     if (this._playPlane) {
       this._playPlane.position.y = 0;
     }
+    // If a move-finger is already down (retry without lifting), re-grab offset
+    // against the reset ship position instead of the previous run's offset.
+    if (this.input.touchMoveActive) {
+      this.input.touchMoveBegan = true;
+      this.input.touchTarget = null;
+    }
     this.state = 'playing';
     this.hud.showTitle(false);
     this.hud.showPause(false);
@@ -296,6 +305,9 @@ export class Game {
     this._updateCamera(dt);
     this.camera.updateMatrixWorld(true);
     const bounds = this._computeViewBounds();
+
+    // Mobile follow-finger: convert screen drag → focus-local target
+    this._resolveTouchTarget();
 
     this.player.update(dt, this.input, bounds, scrollSpeed);
 
@@ -442,6 +454,57 @@ export class Game {
       maxX: bMaxX,
       minY: bMinY,
       maxY: bMaxY,
+    };
+  }
+
+  /**
+   * Map active touch client coords to a focus-local player target.
+   * Preserves grab offset so the ship doesn't jump under the finger.
+   */
+  _resolveTouchTarget() {
+    const input = this.input;
+    if (!input.touchEnabled || !input.touchMoveActive) {
+      input.touchTarget = null;
+      input.clearTouchMoveBegan();
+      return;
+    }
+
+    const finger = this._clientToPlayerLocal(
+      input.touchClientX,
+      input.touchClientY,
+    );
+
+    if (input.touchMoveBegan) {
+      this._touchGrabOffset.x = this.player.group.position.x - finger.x;
+      this._touchGrabOffset.y = this.player.group.position.y - finger.y;
+      input.clearTouchMoveBegan();
+    }
+
+    input.touchTarget = {
+      x: finger.x + this._touchGrabOffset.x,
+      y: finger.y + this._touchGrabOffset.y,
+    };
+  }
+
+  /**
+   * Client (CSS) pixel → focus-local play-plane position.
+   * @param {number} clientX
+   * @param {number} clientY
+   * @returns {{ x: number, y: number }}
+   */
+  _clientToPlayerLocal(clientX, clientY) {
+    const { x, y, w, h } = this.viewport;
+    const vw = Math.max(w, 1);
+    const vh = Math.max(h, 1);
+    const ndcX = ((clientX - x) / vw) * 2 - 1;
+    const ndcY = -((clientY - y) / vh) * 2 + 1;
+
+    this.focus.getWorldPosition(this._focusWorld);
+    const planeZ = this._focusWorld.z + this.player.group.position.z;
+    const world = this._unprojectToPlane(ndcX, ndcY, planeZ);
+    return {
+      x: world.x - this._focusWorld.x,
+      y: world.y - this._focusWorld.y,
     };
   }
 

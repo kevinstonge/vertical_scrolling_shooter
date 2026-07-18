@@ -37,15 +37,25 @@
             </div>
           </div>
           <div id="control-hint" class="control-hint">
-            Move: WASD / Arrows / Stick · Fire: Space / A · Pause: Esc / Start
+            Move: WASD / Arrows / drag · Fire: Space / A / 🔥 · Pause: Esc
           </div>
         </div>
 
         <div id="touch-controls" class="touch-controls hidden" aria-hidden="true">
-          <div id="virtual-stick" class="virtual-stick">
-            <div id="stick-knob" class="stick-knob"></div>
-          </div>
-          <button id="touch-fire" class="touch-btn fire-btn" type="button">🔥</button>
+          <!-- Full-frame drag surface (movement); fire / auto sit above and are excluded -->
+          <div id="touch-move" class="touch-move" aria-hidden="true"></div>
+          <button
+            id="touch-autofire"
+            class="touch-btn autofire-btn"
+            type="button"
+            aria-pressed="false"
+            title="Toggle auto-fire"
+          >
+            AUTO
+          </button>
+          <button id="touch-fire" class="touch-btn fire-btn" type="button" aria-label="Fire">
+            🔥
+          </button>
         </div>
 
         <div id="title-screen" class="overlay title-screen">

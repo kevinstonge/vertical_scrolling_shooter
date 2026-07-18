@@ -1,7 +1,12 @@
 /**
- * Unified input: keyboard, gamepad (Xbox-style), mouse assist, touch virtual stick.
+ * Unified input: keyboard, gamepad (Xbox-style), mouse assist, touch drag.
+ * Mobile: drag anywhere (except fire / auto-fire) to move; fire button or auto-fire.
+ * Desktop: keyboard / gamepad / mouse — unchanged.
  * Consumable "actions" for fire/pause edge triggers.
  */
+
+const AUTOFIRE_STORAGE_KEY = 'dragonScroll.autoFire';
+
 export class InputManager {
   /**
    * @param {HTMLElement} root
@@ -12,6 +17,13 @@ export class InputManager {
     this.moveX = 0;
     this.moveY = 0;
     this.fireHeld = false;
+
+    /**
+     * When set by Game after screen→world conversion, Player snaps toward this
+     * focus-local position (mobile follow-finger only).
+     * @type {{ x: number, y: number } | null}
+     */
+    this.touchTarget = null;
 
     /** @type {'keyboard' | 'gamepad' | 'touch' | 'mouse'} */
     this.lastDevice = 'keyboard';
@@ -25,17 +37,22 @@ export class InputManager {
     /** @type {Record<string, boolean>} previous gamepad digital buttons for edge detect */
     this._padPrev = { pause: false, confirm: false, fire: false };
 
-    // Mouse assist: pull toward cursor when button held or always-soft mode off
+    // Mouse assist: pull toward cursor when button held
     this.mouseActive = false;
     this.mouseNdcX = 0;
     this.mouseNdcY = 0;
 
-    // Touch stick
+    // Touch (mobile)
     this.touchEnabled = false;
-    this._stickTouchId = null;
-    this._stickOrigin = { x: 0, y: 0 };
-    this._stickVec = { x: 0, y: 0 };
+    /** @type {number | null} */
+    this._moveTouchId = null;
+    this.touchMoveActive = false;
+    this.touchClientX = 0;
+    this.touchClientY = 0;
+    /** True only on the first frame after a new move touch begins (for grab offset). */
+    this.touchMoveBegan = false;
     this._fireTouchIds = new Set();
+    this.autoFireEnabled = false;
 
     this._onKeyDown = this._onKeyDown.bind(this);
     this._onKeyUp = this._onKeyUp.bind(this);
@@ -55,8 +72,9 @@ export class InputManager {
   }
 
   _setupTouch() {
-    const stick = document.getElementById('virtual-stick');
+    const movePad = document.getElementById('touch-move');
     const fireBtn = document.getElementById('touch-fire');
+    const autoBtn = document.getElementById('touch-autofire');
     const touchRoot = document.getElementById('touch-controls');
 
     const isTouchDevice =
@@ -66,49 +84,53 @@ export class InputManager {
       this.touchEnabled = true;
       touchRoot.classList.remove('hidden');
       touchRoot.setAttribute('aria-hidden', 'false');
+      this._loadAutoFire();
+      this._syncAutoFireUi();
     }
 
-    if (stick) {
-      stick.addEventListener(
+    if (movePad) {
+      movePad.addEventListener(
         'touchstart',
         (e) => {
           e.preventDefault();
+          // Only claim a new move touch if we don't already have one
+          if (this._moveTouchId !== null) return;
           const t = e.changedTouches[0];
-          this._stickTouchId = t.identifier;
-          const rect = stick.getBoundingClientRect();
-          this._stickOrigin.x = rect.left + rect.width / 2;
-          this._stickOrigin.y = rect.top + rect.height / 2;
-          this._updateStick(t.clientX, t.clientY);
+          this._moveTouchId = t.identifier;
+          this.touchMoveActive = true;
+          this.touchMoveBegan = true;
+          this.touchClientX = t.clientX;
+          this.touchClientY = t.clientY;
           this.lastDevice = 'touch';
         },
         { passive: false },
       );
 
-      stick.addEventListener(
+      movePad.addEventListener(
         'touchmove',
         (e) => {
           e.preventDefault();
           for (const t of e.changedTouches) {
-            if (t.identifier === this._stickTouchId) {
-              this._updateStick(t.clientX, t.clientY);
+            if (t.identifier === this._moveTouchId) {
+              this.touchClientX = t.clientX;
+              this.touchClientY = t.clientY;
             }
           }
         },
         { passive: false },
       );
 
-      const endStick = (e) => {
+      const endMove = (e) => {
         for (const t of e.changedTouches) {
-          if (t.identifier === this._stickTouchId) {
-            this._stickTouchId = null;
-            this._stickVec.x = 0;
-            this._stickVec.y = 0;
-            this._setKnob(0, 0);
+          if (t.identifier === this._moveTouchId) {
+            this._moveTouchId = null;
+            this.touchMoveActive = false;
+            this.touchTarget = null;
           }
         }
       };
-      stick.addEventListener('touchend', endStick);
-      stick.addEventListener('touchcancel', endStick);
+      movePad.addEventListener('touchend', endMove);
+      movePad.addEventListener('touchcancel', endMove);
     }
 
     if (fireBtn) {
@@ -116,6 +138,7 @@ export class InputManager {
         'touchstart',
         (e) => {
           e.preventDefault();
+          e.stopPropagation();
           for (const t of e.changedTouches) {
             this._fireTouchIds.add(t.identifier);
           }
@@ -130,27 +153,64 @@ export class InputManager {
       };
       fireBtn.addEventListener('touchend', endFire);
       fireBtn.addEventListener('touchcancel', endFire);
+      // Block mouse-emulated clicks from also bubbling as move
+      fireBtn.addEventListener('click', (e) => e.preventDefault());
+    }
+
+    if (autoBtn) {
+      // Single pointer path avoids touchstart+click double-toggle on mobile
+      autoBtn.addEventListener(
+        'pointerup',
+        (e) => {
+          if (e.button != null && e.button !== 0) return;
+          e.preventDefault();
+          e.stopPropagation();
+          this.setAutoFire(!this.autoFireEnabled);
+          this.lastDevice = e.pointerType === 'touch' ? 'touch' : this.lastDevice;
+        },
+        { passive: false },
+      );
+      // Keep the button from stealing a move-drag if the finger slides off
+      autoBtn.addEventListener(
+        'touchstart',
+        (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        },
+        { passive: false },
+      );
     }
   }
 
-  _updateStick(clientX, clientY) {
-    const dx = clientX - this._stickOrigin.x;
-    const dy = clientY - this._stickOrigin.y;
-    const max = 44;
-    const len = Math.hypot(dx, dy) || 1;
-    const clamped = Math.min(len, max);
-    const nx = (dx / len) * clamped;
-    const ny = (dy / len) * clamped;
-    this._stickVec.x = nx / max;
-    this._stickVec.y = ny / max;
-    this._setKnob(nx, ny);
+  _loadAutoFire() {
+    try {
+      this.autoFireEnabled = localStorage.getItem(AUTOFIRE_STORAGE_KEY) === '1';
+    } catch {
+      this.autoFireEnabled = false;
+    }
   }
 
-  _setKnob(x, y) {
-    const knob = document.getElementById('stick-knob');
-    if (knob) {
-      knob.style.transform = `translate(${x}px, ${y}px)`;
+  /**
+   * @param {boolean} on
+   */
+  setAutoFire(on) {
+    this.autoFireEnabled = !!on;
+    try {
+      localStorage.setItem(AUTOFIRE_STORAGE_KEY, this.autoFireEnabled ? '1' : '0');
+    } catch {
+      /* private mode / blocked storage */
     }
+    this._syncAutoFireUi();
+  }
+
+  _syncAutoFireUi() {
+    const autoBtn = document.getElementById('touch-autofire');
+    if (!autoBtn) return;
+    autoBtn.setAttribute('aria-pressed', this.autoFireEnabled ? 'true' : 'false');
+    autoBtn.classList.toggle('is-on', this.autoFireEnabled);
+    autoBtn.title = this.autoFireEnabled
+      ? 'Auto-fire on (tap to disable)'
+      : 'Auto-fire off (tap for one-hand play)';
   }
 
   _onKeyDown(e) {
@@ -200,8 +260,9 @@ export class InputManager {
     this._keys.clear();
     this.mouseActive = false;
     this._fireTouchIds.clear();
-    this._stickVec.x = 0;
-    this._stickVec.y = 0;
+    this._moveTouchId = null;
+    this.touchMoveActive = false;
+    this.touchTarget = null;
   }
 
   /**
@@ -249,11 +310,13 @@ export class InputManager {
       this._padPrev.fire = false;
     }
 
-    // Touch stick
-    if (this._stickTouchId !== null || Math.hypot(this._stickVec.x, this._stickVec.y) > 0.05) {
-      mx = this._stickVec.x;
-      // Screen Y down → world Y up inverted for stick
-      my = -this._stickVec.y;
+    // Touch movement is position-based (touchTarget set by Game). Do not
+    // overwrite keyboard/gamepad axes with a stick vector — leave mx/my for
+    // non-touch devices only. When touch drag is active, zero velocity axes
+    // so Player uses touchTarget exclusively.
+    if (this.touchMoveActive) {
+      mx = 0;
+      my = 0;
       this.lastDevice = 'touch';
     }
 
@@ -270,10 +333,35 @@ export class InputManager {
     const keyFire =
       this._keys.has('Space') || this._keys.has('KeyZ') || this._keys.has('KeyJ');
     const padFire = pad?.fire ?? false;
-    const touchFire = this._fireTouchIds.size > 0;
+    // Auto-fire only when the mobile touch chrome is actually visible
+    // (never forces fire on desktop keyboard / wide layouts).
+    const touchUiLive = this._isTouchUiLive();
+    const touchFire =
+      this._fireTouchIds.size > 0 ||
+      (touchUiLive && this.autoFireEnabled);
     const mouseFire = this.mouseActive;
 
     this.fireHeld = keyFire || padFire || touchFire || mouseFire;
+  }
+
+  /**
+   * True when touch controls are enabled and shown (mobile / force-show).
+   * Mirrors CSS: hidden when min-width ≥ 900px unless .force-show.
+   */
+  _isTouchUiLive() {
+    if (!this.touchEnabled) return false;
+    const root = document.getElementById('touch-controls');
+    if (!root || root.classList.contains('hidden')) return false;
+    if (root.classList.contains('force-show')) return true;
+    return window.matchMedia('(max-width: 899px)').matches;
+  }
+
+  /**
+   * Clears the one-frame "move touch just began" flag. Call after Game has
+   * captured the grab offset for follow-finger control.
+   */
+  clearTouchMoveBegan() {
+    this.touchMoveBegan = false;
   }
 
   _readGamepad() {

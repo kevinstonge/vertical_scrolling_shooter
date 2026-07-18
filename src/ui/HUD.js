@@ -48,7 +48,7 @@ export class HUD {
       case 'gamepad':
         return 'Move: Left Stick / D-Pad · Fire: A / RT · Pause: Start';
       case 'touch':
-        return 'Move: Left stick · Fire: flame button';
+        return 'Move: drag anywhere · Fire: 🔥 · AUTO for one-hand';
       case 'mouse':
         return 'Move: WASD · Hold click to fire · Pause: Esc';
       default:

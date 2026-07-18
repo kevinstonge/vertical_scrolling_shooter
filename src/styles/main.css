@@ -243,7 +243,7 @@ body {
   min-width: 10rem;
 }
 
-/* —— Touch —— */
+/* —— Touch (mobile only; hidden on wide viewports) —— */
 .touch-controls {
   position: absolute;
   inset: 0;
@@ -255,49 +255,61 @@ body {
   display: none;
 }
 
-.virtual-stick {
+/* Invisible full-frame surface: drag anywhere to move the dragon */
+.touch-move {
   position: absolute;
-  left: 1.5rem;
-  bottom: 1.5rem;
-  width: 120px;
-  height: 120px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.1);
-  border: 2px solid rgba(255, 255, 255, 0.25);
+  inset: 0;
   pointer-events: auto;
-}
-
-.stick-knob {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 52px;
-  height: 52px;
-  margin: -26px 0 0 -26px;
-  border-radius: 50%;
-  background: rgba(255, 246, 232, 0.55);
-  border: 2px solid rgba(255, 255, 255, 0.45);
-  pointer-events: none;
+  /* Keep HUD readable; no visual chrome */
+  background: transparent;
+  touch-action: none;
 }
 
 .touch-btn {
   position: absolute;
-  right: 1.5rem;
-  bottom: 2rem;
-  width: 72px;
-  height: 72px;
   border-radius: 50%;
   border: 2px solid rgba(255, 200, 120, 0.55);
   background: rgba(200, 70, 40, 0.55);
-  font-size: 1.6rem;
   pointer-events: auto;
   cursor: pointer;
   color: white;
+  z-index: 2;
+  font-family: inherit;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .touch-btn:active {
   transform: scale(0.94);
   filter: brightness(1.15);
+}
+
+.fire-btn {
+  right: 1.25rem;
+  bottom: 1.75rem;
+  width: 76px;
+  height: 76px;
+  font-size: 1.65rem;
+}
+
+/* Auto-fire toggle sits above the fire button */
+.autofire-btn {
+  right: 1.45rem;
+  bottom: calc(1.75rem + 76px + 0.65rem);
+  width: 58px;
+  height: 58px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  border-color: rgba(160, 200, 255, 0.45);
+  background: rgba(30, 40, 70, 0.62);
+  color: rgba(255, 246, 232, 0.85);
+}
+
+.autofire-btn[aria-pressed='true'] {
+  border-color: rgba(255, 210, 100, 0.85);
+  background: rgba(200, 110, 40, 0.72);
+  color: #fff6e8;
+  box-shadow: 0 0 14px rgba(255, 160, 60, 0.45);
 }
 
 @media (min-width: 900px) {
