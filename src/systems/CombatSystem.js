@@ -3,6 +3,7 @@ import { gameConfig } from '../data/gameConfig.js';
 import { ObjectPool } from '../core/ObjectPool.js';
 import { Projectile } from '../entities/Projectile.js';
 import { Enemy } from '../entities/Enemy.js';
+import { MeatPickup } from '../entities/MeatPickup.js';
 import {
   weaponPowerFromDamage,
   enemyStrengthFromStats,
@@ -50,6 +51,16 @@ export class CombatSystem {
       16,
     );
 
+    this.meat = new ObjectPool(
+      () => {
+        const m = new MeatPickup();
+        this.root.add(m.group);
+        return m;
+      },
+      (m) => m.kill(),
+      12,
+    );
+
     this._fireCd = 0;
     this._spawnTimer = gameConfig.spawner.initialDelay;
     this._shake = 0;
@@ -60,6 +71,7 @@ export class CombatSystem {
   reset() {
     this.projectiles.releaseAll((p) => p.kill());
     this.enemies.releaseAll((e) => e.kill());
+    this.meat.releaseAll((m) => m.kill());
     this._fireCd = 0;
     this._spawnTimer = gameConfig.spawner.initialDelay;
     this._shake = 0;
@@ -127,11 +139,23 @@ export class CombatSystem {
     }
     for (const e of toReleaseE) this.enemies.release(e);
 
+    // --- Meat pickups (fall, pulse, expire) ---
+    const toReleaseM = [];
+    for (const m of this.meat.active()) {
+      if (!m.update(dt, { minY: cullY })) {
+        toReleaseM.push(m);
+      }
+    }
+    for (const m of toReleaseM) this.meat.release(m);
+
     // --- Collisions: fireball ↔ enemy (alive only; dying is not collidable) ---
+    // Off-screen hits are ignored entirely (no damage, SFX, score, or drops).
+    // Fireballs pass through enemies outside the play frame until they enter view.
     for (const p of [...this.projectiles.active()]) {
       if (!p.alive) continue;
       for (const e of [...this.enemies.active()]) {
         if (!e.alive) continue;
+        if (!this._inView(e.x, e.y, bounds)) continue;
         if (this._circlesHit(p.x, p.y, p.radius, e.x, e.y, e.radius)) {
           const hitPayload = {
             weapon: p.weapon ?? 'fireball',
@@ -192,6 +216,39 @@ export class CombatSystem {
 
           // Only one contact resolve per frame while invuln starts
           break;
+        }
+      }
+    }
+
+    // --- Collisions: player ↔ meat (heal only when not already full) ---
+    if (player.health < player.maxHealth) {
+      for (const m of [...this.meat.active()]) {
+        if (!m.alive) continue;
+        if (
+          this._circlesHit(
+            player.group.position.x,
+            player.group.position.y,
+            player.radius,
+            m.x,
+            m.y,
+            m.radius,
+          )
+        ) {
+          const amount = m.healAmount;
+          const prevHealth = player.health;
+          player.heal(amount);
+          const baseHeal = gameConfig.collectibles?.meat?.baseHeal ?? 4;
+          this.events.emit('pickup:meat', {
+            amount,
+            size: amount / baseHeal,
+            prevHealth,
+            health: player.health,
+            maxHealth: player.maxHealth,
+          });
+          m.kill();
+          this.meat.release(m);
+          // If this piece topped us off, leave remaining meat on the ground
+          if (player.health >= player.maxHealth) break;
         }
       }
     }
@@ -257,6 +314,37 @@ export class CombatSystem {
       strength,
     });
     this._shake = Math.max(this._shake, 0.08);
+    this._tryDropMeat(e, strength);
+  }
+
+  /**
+   * Random meat drop scaled by enemy strength + small heal variance.
+   * Balance: dropChance * baseHeal ≈ 1 HP expected per basic-bat kill
+   * (so ~100 bats ≈ one full health bar on average).
+   *
+   * @param {Enemy} e
+   * @param {number} strength
+   */
+  _tryDropMeat(e, strength) {
+    const cfg = gameConfig.collectibles?.meat;
+    if (!cfg) return;
+
+    if (Math.random() > (cfg.dropChance ?? 0.25)) return;
+
+    const strengthMul =
+      1 + (cfg.strengthInfluence ?? 0.5) * ((strength ?? 1) - 1);
+    const variance = cfg.healVariance ?? 0.35;
+    const randMul = 1 + (Math.random() * 2 - 1) * variance;
+    const raw = (cfg.baseHeal ?? 4) * Math.max(0.25, strengthMul) * randMul;
+    // Keep one decimal so small pieces still differ; floor at 1 HP
+    const healAmount = Math.max(1, Math.round(raw * 10) / 10);
+    const scale = healAmount / (cfg.baseHeal || 1);
+
+    const m = this.meat.acquire();
+    m.spawn(e.x, e.y, (e.group?.position?.z ?? 0.1) + 0.05, {
+      healAmount,
+      scale,
+    });
   }
 
   /**
@@ -272,6 +360,22 @@ export class CombatSystem {
     const dy = y1 - y2;
     const r = r1 + r2;
     return dx * dx + dy * dy <= r * r;
+  }
+
+  /**
+   * True if a point is inside the playable view frame (focus-local).
+   * Used to ignore off-screen combat hits (no damage / events / drops).
+   * @param {number} x
+   * @param {number} y
+   * @param {{ minX: number, maxX: number, minY: number, maxY: number }} bounds
+   */
+  _inView(x, y, bounds) {
+    return (
+      x >= bounds.minX &&
+      x <= bounds.maxX &&
+      y >= bounds.minY &&
+      y <= bounds.maxY
+    );
   }
 
   /** Current shake amplitude (0..~0.25) for camera offset */

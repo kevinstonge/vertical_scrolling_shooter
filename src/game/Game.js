@@ -165,6 +165,7 @@ export class Game {
     // Start button / confirm is a user gesture — unlock audio so the first shot works
     this.audio.unlock();
     this.player.resetRun();
+    this.hud.resetRun(this.player);
     this.focus.position.set(0, 0, 0);
     this.world.reset();
     this.combat.reset();

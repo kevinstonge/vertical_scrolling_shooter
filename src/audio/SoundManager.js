@@ -2,6 +2,7 @@ import { gameConfig } from '../data/gameConfig.js';
 import { playFireball } from './synths/fireball.js';
 import { playHit } from './synths/hit.js';
 import { playEnemyDeath } from './synths/enemyDeath.js';
+import { playMeatPickup } from './synths/meatPickup.js';
 import {
   weaponPowerFromDamage,
   enemyStrengthFromStats,
@@ -40,6 +41,7 @@ export class SoundManager {
       ['fireball', playFireball],
       ['hit', playHit],
       ['enemyDeath', playEnemyDeath],
+      ['meatPickup', playMeatPickup],
     ]);
 
     /** Per-sound default volumes (pre-sfxVolume / power scale). */
@@ -47,6 +49,7 @@ export class SoundManager {
       fireball: gameConfig.audio?.sfx?.fireball ?? 0.14,
       hit: gameConfig.audio?.sfx?.hit ?? 0.16,
       enemyDeath: gameConfig.audio?.sfx?.enemyDeath ?? 0.18,
+      meatPickup: gameConfig.audio?.sfx?.meatPickup ?? 0.2,
     };
 
     /** @type {Array<() => void>} */
@@ -96,6 +99,18 @@ export class SoundManager {
         this.play('enemyDeath', {
           strength,
           type: payload?.type ?? 'bat',
+        });
+      }),
+    );
+
+    this._unsubs.push(
+      this.events.on('pickup:meat', (payload) => {
+        const baseHeal = gameConfig.collectibles?.meat?.baseHeal ?? 4;
+        const amount = payload?.amount ?? baseHeal;
+        const size = payload?.size ?? amount / baseHeal;
+        this.play('meatPickup', {
+          size,
+          amount,
         });
       }),
     );

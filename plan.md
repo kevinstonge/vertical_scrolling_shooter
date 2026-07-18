@@ -30,7 +30,8 @@ Living roadmap. Adjust phases as the game evolves. Always keep the game runnable
 - [x] Simple enemy spawner + 1–2 bat patterns (straight, sine); bats contact-only
 - [x] Collision (player fireballs ↔ bats, bat bodies ↔ player; mutual body damage, low to bats)
 - [x] Health damage + death state (game over → retry)
-- [ ] Collectibles: meat (heal), gems (currency)
+- [x] Collectibles: meat (heal) — random bat drops, size/value variance, purple glow
+- [ ] Collectibles: gems (currency)
 - [x] Score / distance tracking
 - [x] Juice: enemy hit flash, light screen shake, procedural bat death burst
 

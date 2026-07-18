@@ -4,6 +4,46 @@ Session-by-session record. Read this + `plan.md` at the start of every session.
 
 ---
 
+## 2026-07-18 — Meat pickups (bat drops)
+
+### Gameplay
+
+1. **Random bat meat drops** — on kill, `dropChance` (25%) spawns a meat powerup at the bat.
+2. **Heal variance** — piece value = `baseHeal * strengthMul * random(1±healVariance)`, min 1 HP.
+   - Basic bat strength 1.0 → mean ~4 HP per drop.
+   - Expected heal per kill ≈ `0.25 * 4 = 1` → ~100 bats ≈ full 100 HP bar.
+3. **Strength hook** — `strengthInfluence` scales heal/size with `enemyStrengthFromStats` for future larger/tougher bats.
+4. **Pickup** — player circle collision heals via `player.heal()`; emits `pickup:meat`.
+
+### Visual
+
+- Simple vector chunk: pink flesh + black/dark bat-skin edge + tiny membrane flap.
+- Neon purple pulse glow (`glowColor: 0xc44dff`) — scale + opacity breathe so it reads as a powerup.
+- Falls slowly with light pop/drift; bob + spin; lifetime cull.
+
+### Config (`gameConfig.collectibles.meat`)
+
+| Knob | Role |
+|------|------|
+| `dropChance` / `baseHeal` | Difficulty — product ≈ expected HP per kill |
+| `healVariance` | Per-piece randomness |
+| `strengthInfluence` | Tie size/value to enemy bulk later |
+| `glowColor` | Powerup tint (light purple for now) |
+
+### Files
+
+- `src/entities/MeatPickup.js` — new pooled pickup
+- `src/systems/CombatSystem.js` — pool, drop on kill, update, collect
+- `src/data/gameConfig.js` — collectibles.meat balance + colors
+
+### Next
+
+- Pickup SFX on `pickup:meat`
+- Gems/currency collectibles
+- Optional magnet / auto-attract when low health
+
+---
+
 ## 2026-07-18 — Procedural bat mesh + death burst
 
 ### Bat visuals

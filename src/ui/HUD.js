@@ -4,6 +4,7 @@
 export class HUD {
   constructor() {
     this.healthFill = document.getElementById('health-fill');
+    this.healthHealGlow = document.getElementById('health-heal-glow');
     this.currencyEl = document.getElementById('currency-value');
     this.distanceEl = document.getElementById('distance-value');
     this.scoreEl = document.getElementById('score-value');
@@ -12,6 +13,10 @@ export class HUD {
     this.gameOverDistance = document.getElementById('gameover-distance');
 
     this._lastDevice = '';
+    /** @type {number | null} last health seen for heal-flash detection */
+    this._lastHealth = null;
+    /** @type {number | null} */
+    this._healFlashTimer = null;
   }
 
   /**
@@ -20,10 +25,26 @@ export class HUD {
    * @param {number} [score=0]
    */
   update(player, device, score = 0) {
+    const maxHp = player.maxHealth || 100;
+    const hp = player.health;
+
     if (this.healthFill) {
-      const pct = Math.max(0, Math.min(100, (player.health / player.maxHealth) * 100));
+      const pct = Math.max(0, Math.min(100, (hp / maxHp) * 100));
       this.healthFill.style.width = `${pct}%`;
     }
+
+    // Flash the *added* segment when health increases (meat pickup, etc.).
+    // Skip huge jumps (run restart / full restore) so the whole bar doesn't flash.
+    if (
+      this._lastHealth != null &&
+      hp > this._lastHealth + 0.05 &&
+      maxHp > 0 &&
+      hp - this._lastHealth <= maxHp * 0.25
+    ) {
+      this.flashHealSegment(this._lastHealth, hp, maxHp);
+    }
+    this._lastHealth = hp;
+
     if (this.currencyEl) {
       this.currencyEl.textContent = String(Math.floor(player.currency));
     }
@@ -41,6 +62,40 @@ export class HUD {
   }
 
   /**
+   * Brief purple glow over only the newly restored health portion.
+   * @param {number} prevHealth
+   * @param {number} newHealth
+   * @param {number} maxHealth
+   */
+  flashHealSegment(prevHealth, newHealth, maxHealth) {
+    const el = this.healthHealGlow;
+    if (!el || !(maxHealth > 0)) return;
+
+    const prevPct = Math.max(0, Math.min(100, (prevHealth / maxHealth) * 100));
+    const newPct = Math.max(0, Math.min(100, (newHealth / maxHealth) * 100));
+    const delta = newPct - prevPct;
+    if (delta < 0.15) return;
+
+    el.style.left = `${prevPct}%`;
+    el.style.width = `${delta}%`;
+
+    // Restart CSS animation
+    el.classList.remove('is-flashing');
+    // Force reflow so re-adding the class retriggers the keyframes
+    void el.offsetWidth;
+    el.classList.add('is-flashing');
+
+    if (this._healFlashTimer != null) {
+      clearTimeout(this._healFlashTimer);
+    }
+    this._healFlashTimer = window.setTimeout(() => {
+      el.classList.remove('is-flashing');
+      el.style.width = '0';
+      this._healFlashTimer = null;
+    }, 560);
+  }
+
+  /**
    * @param {string} device
    */
   _hintFor(device) {
@@ -53,6 +108,22 @@ export class HUD {
         return 'Move: WASD · Hold click to fire · Pause: Esc';
       default:
         return 'Move: WASD / Arrows · Fire: Space · Pause: Esc';
+    }
+  }
+
+  /**
+   * Call on run start so health-bar heal flash does not fire on full restore.
+   * @param {{ health?: number } | null} [player]
+   */
+  resetRun(player = null) {
+    this._lastHealth = player?.health ?? null;
+    if (this.healthHealGlow) {
+      this.healthHealGlow.classList.remove('is-flashing');
+      this.healthHealGlow.style.width = '0';
+    }
+    if (this._healFlashTimer != null) {
+      clearTimeout(this._healFlashTimer);
+      this._healFlashTimer = null;
     }
   }
 

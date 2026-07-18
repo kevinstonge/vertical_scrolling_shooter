@@ -88,6 +88,61 @@ export const gameConfig = {
     },
   },
 
+  /**
+   * World pickups. Balance knobs for difficulty:
+   *   expectedHealPerKill ≈ dropChance * baseHeal
+   * Target: ~100 bat kills restore one full health bar (maxHealth).
+   * With maxHealth=100 → aim for expectedHealPerKill ≈ 1.0
+   */
+  collectibles: {
+    meat: {
+      /**
+       * Chance a killed bat drops meat. Not every bat drops.
+       * 0.25 * 4 baseHeal ≈ 1 HP expected per kill.
+       */
+      dropChance: 0.25,
+      /** Mean heal when a piece drops (before variance / strength). */
+      baseHeal: 4,
+      /**
+       * Random heal multiplier range: [1 - variance, 1 + variance].
+       * Symmetric so average stays near baseHeal * strengthMul.
+       */
+      healVariance: 0.35,
+      /**
+       * Scales heal (and visual size) with enemy strength.
+       * strength 1.0 (basic bat) → no change.
+       * heal *= 1 + strengthInfluence * (strength - 1)
+       */
+      strengthInfluence: 0.5,
+      /** Collision radius at scale 1.0 (mesh is compact; stay generous enough to grab) */
+      radius: 0.2,
+      /**
+       * Visual size: (heal / baseHeal) * visualSize, then clamped.
+       * visualSize ~0.55 keeps average snacks small; max stays below old “large” pieces.
+       */
+      visualSize: 0.55,
+      minScale: 0.38,
+      maxScale: 0.78,
+      /** Fall toward bottom of playfield (world units / s) */
+      fallSpeed: 1.55,
+      /** Horizontal drift amplitude */
+      driftSpeed: 0.45,
+      lifetime: 14,
+      bobSpeed: 3.8,
+      bobAmp: 0.05,
+      /** Neon-ish purple powerup glow */
+      glowColor: 0xc44dff,
+      glowPulseSpeed: 5.2,
+      /** Raw-steak red flesh */
+      fleshColor: 0xb82828,
+      fleshDeep: 0x7a1616,
+      fleshHighlight: 0xd44a42,
+      /** Charred / bat-skin edge (near black) */
+      skinColor: 0x0e0c10,
+      skinEdge: 0x1c161c,
+    },
+  },
+
   spawner: {
     initialDelay: 1.2,
     interval: 1.15,
@@ -126,6 +181,7 @@ export const gameConfig = {
       fireball: 0.14,
       hit: 0.16,
       enemyDeath: 0.18,
+      meatPickup: 0.2,
     },
   },
 };
