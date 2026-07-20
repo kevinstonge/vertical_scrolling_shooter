@@ -73,6 +73,24 @@ export const defaultSkin = {
         scale: 1.1,
       },
     },
+    /**
+     * Floating rock — gray stone with shaded facets, angry red eyes + frown.
+     * Always procedural for now (size/bumpiness vary per spawn).
+     */
+    rock: {
+      mode: 'procedural',
+      procedural: {
+        /** Slightly warmer mid-gray so cartoon face pops */
+        bodyColor: 0x7a8088,
+        bodyDark: 0x4a5058,
+        bodyLight: 0x9aa0a8,
+        eyeColor: 0xff2244,
+        outlineColor: 0x1a1c22,
+        mouthColor: 0x1a1c22,
+        browColor: 0x2a2e36,
+        scale: 1,
+      },
+    },
     wizard: { url: '/assets/sprites/enemies/wizard.png', worldSize: 1.5 },
     archer: { url: '/assets/sprites/enemies/archer.png', worldSize: 1.4 },
     rivalDragon: { url: '/assets/sprites/enemies/rival_dragon.png', worldSize: 1.7 },

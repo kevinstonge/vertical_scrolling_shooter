@@ -17,24 +17,31 @@
       <div id="play-frame" class="play-frame">
         <div id="hud" class="hud">
           <div class="hud-top">
-            <div class="stat-block">
-              <div class="stat-label">Health</div>
-              <div class="health-bar">
+            <div class="stat-cell stat-cell--health" title="Health">
+              <div class="stat-cell-bg" aria-hidden="true">
                 <div id="health-fill" class="health-fill"></div>
-                <div id="health-heal-glow" class="health-heal-glow" aria-hidden="true"></div>
+                <div id="health-heal-glow" class="health-heal-glow"></div>
               </div>
+              <span id="health-value" class="stat-value">100</span>
+              <span class="stat-unit">health</span>
             </div>
-            <div class="stat-block currency">
-              <span class="gem-icon" aria-hidden="true">◆</span>
-              <span id="currency-value">0</span>
+            <div class="stat-cell stat-cell--gems" title="Gems">
+              <div class="stat-cell-bg" aria-hidden="true"></div>
+              <span id="currency-value" class="stat-value">0</span>
+              <span class="stat-unit">gems</span>
             </div>
-            <div class="stat-block distance">
-              <span id="distance-value">0</span>
-              <span class="unit">m</span>
+            <div class="stat-cell stat-cell--distance" title="Distance">
+              <div class="stat-cell-bg" aria-hidden="true">
+                <!-- Stage progress fill: width driven by HUD from player.distance / stage length -->
+                <div id="distance-fill" class="distance-fill"></div>
+              </div>
+              <span id="distance-value" class="stat-value">0</span>
+              <span class="stat-unit">distance</span>
             </div>
-            <div class="stat-block score">
-              <span class="score-label">Pts</span>
-              <span id="score-value">0</span>
+            <div class="stat-cell stat-cell--score" title="Score">
+              <div class="stat-cell-bg" aria-hidden="true"></div>
+              <span id="score-value" class="stat-value">0</span>
+              <span class="stat-unit">score</span>
             </div>
           </div>
           <div id="control-hint" class="control-hint">

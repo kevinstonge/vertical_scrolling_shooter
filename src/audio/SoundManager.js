@@ -3,6 +3,7 @@ import { playFireball } from './synths/fireball.js';
 import { playHit } from './synths/hit.js';
 import { playEnemyDeath } from './synths/enemyDeath.js';
 import { playMeatPickup } from './synths/meatPickup.js';
+import { playGemPickup } from './synths/gemPickup.js';
 import {
   weaponPowerFromDamage,
   enemyStrengthFromStats,
@@ -50,6 +51,7 @@ export class SoundManager {
       ['hit', playHit],
       ['enemyDeath', playEnemyDeath],
       ['meatPickup', playMeatPickup],
+      ['gemPickup', playGemPickup],
     ]);
 
     /** Per-sound default volumes (pre-sfxVolume / power scale). */
@@ -58,6 +60,7 @@ export class SoundManager {
       hit: gameConfig.audio?.sfx?.hit ?? 0.24,
       enemyDeath: gameConfig.audio?.sfx?.enemyDeath ?? 0.28,
       meatPickup: gameConfig.audio?.sfx?.meatPickup ?? 0.3,
+      gemPickup: gameConfig.audio?.sfx?.gemPickup ?? 0.28,
     };
 
     this.music = new MusicSequencer(
@@ -128,6 +131,13 @@ export class SoundManager {
           size,
           amount,
         });
+      }),
+    );
+
+    this._unsubs.push(
+      this.events.on('pickup:gem', (payload) => {
+        const value = payload?.value ?? 1;
+        this.play('gemPickup', { value });
       }),
     );
   }

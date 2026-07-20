@@ -4,6 +4,41 @@ Session-by-session record. Read this + `plan.md` at the start of every session.
 
 ---
 
+## 2026-07-20 — Floating rocks + gem currency
+
+### Gameplay
+
+1. **Rock enemy** — map-stationary obstacle: spawns at random X above the frame, drifts straight down at scroll speed (planted on the map as the dragon flies past).
+2. **Procedural mesh** — irregular gray icosahedron body with shaded facets, mild size/bumpiness variance per spawn, angry red eyes + frown.
+3. **Combat** — fireballs deal damage (~2 hits kill most; HP varies with size). Body contact damages the player only; rock takes no body damage.
+4. **Gems** — ~70% drop chance from rocks; cyan crystal pickup adds to HUD currency. Rare “big” gem (3×). Bats still drop meat only.
+5. **Spawn** — separate rarer timer (`interval` ~5.2s early → ~3.8s late, max 4 active). First rock after ~5.5s.
+
+### Files
+
+- `src/entities/RockEnemy.js` — new
+- `src/entities/GemPickup.js` — new
+- `src/systems/CombatSystem.js` — rock pool/spawn, fireball/body rules, gem drops + collect
+- `src/data/gameConfig.js` — `enemies.rock`, `collectibles.gem`, `spawner.rock`
+- `src/data/skins/defaultSkin.js` — rock gray palette + face colors
+
+### Balance knobs
+
+| Knob | Role |
+|------|------|
+| `enemies.rock.health` / `healthVariance` | Fireballs to kill |
+| `enemies.rock.speed` | Map-stationary feel (≈ scrollSpeed) |
+| `spawner.rock.interval*` | Rarity vs bats |
+| `collectibles.gem.dropChance` | Default 0.7 |
+
+### Next
+
+- Winged rocks that chase the player (later)
+- Gem pickup SFX
+- Phase 2 shops that spend currency
+
+---
+
 ## 2026-07-18 — Bat aggression + dive-bomb (distance progression)
 
 ### Gameplay

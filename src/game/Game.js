@@ -73,6 +73,16 @@ export class Game {
         yPct: pos.yPct,
       });
     });
+
+    this.events.on('pickup:gem', (payload) => {
+      const value = Math.max(1, Math.floor(payload?.value ?? 1));
+      const pos = this._playerMouthScreenPct();
+      this.hud.spawnFloatText(`+${value}`, {
+        variant: 'gem',
+        xPct: pos.xPct,
+        yPct: pos.yPct,
+      });
+    });
   }
 
   /**

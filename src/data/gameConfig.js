@@ -25,6 +25,21 @@ export const gameConfig = {
     letterboxColor: 0x0b1020,
   },
 
+  /**
+   * Stage / journey progression (HUD + future stage system).
+   *
+   * Intention: each stage has a length in world distance units. The distance
+   * cell paints a left→right progress fill = clamp(distanceIntoStage / length, 0..1).
+   * Once real stages exist, wire this to current-stage length + progress into stage
+   * (or cumulative stage thresholds) instead of a single global length.
+   *
+   * Placeholder: one fictional stage of 3_000 units so the bar is visible in play.
+   */
+  stage: {
+    /** @type {number} Temporary stage length until stage data lands */
+    length: 3000,
+  },
+
   camera: {
     /** Distance from playfield focus */
     distance: 18,
@@ -144,6 +159,35 @@ export const gameConfig = {
         },
       },
     },
+    /**
+     * Floating rock — map-stationary obstacle (drifts top→bottom with scroll).
+     * Fireballs damage it; body collision hurts the player only (rock unharmed).
+     * High gem drop rate; no meat.
+     */
+    rock: {
+      /** Mean max HP; ~2 fireballs (25 dmg) kill most, 3 for chunkier ones */
+      health: 48,
+      /** Random HP mul range: health * [1 - variance, 1 + variance] */
+      healthVariance: 0.18,
+      /** Hitbox — ~20% smaller than first pass */
+      radius: 0.44,
+      /**
+       * Focus-local speed toward -Y. Match scroll so the rock feels planted
+       * on the map while the dragon flies past.
+       */
+      speed: 6,
+      score: 25,
+      contactDamage: 18,
+      /**
+       * Procedural size mul rolled at spawn (visual + hitbox scale together).
+       * ~20% smaller average than first pass (was 0.88–1.18).
+       */
+      scaleMin: 0.7,
+      scaleMax: 0.94,
+      /** Mild lumpiness only — cartoony, not gravelly */
+      bumpiness: 0.32,
+      bumpinessVariance: 0.12,
+    },
   },
 
   /**
@@ -199,6 +243,37 @@ export const gameConfig = {
       skinColor: 0x0e0c10,
       skinEdge: 0x1c161c,
     },
+    /**
+     * Currency gems — primarily from rocks (~70% drop). HUD already shows ◆ currency.
+     */
+    gem: {
+      /** Chance a killed rock drops a gem */
+      dropChance: 0.7,
+      /** Mean currency value when a gem drops */
+      baseValue: 1,
+      /** Random value mul: [1 - variance, 1 + variance]; rounded to int ≥ 1 */
+      valueVariance: 0.35,
+      /**
+       * Chance for a slightly larger multi-gem (value * bigMul) — keeps most drops small.
+       */
+      bigChance: 0.12,
+      bigMul: 3,
+      radius: 0.18,
+      visualSize: 0.62,
+      minScale: 0.48,
+      maxScale: 0.95,
+      fallSpeed: 1.35,
+      driftSpeed: 0.4,
+      lifetime: 16,
+      bobSpeed: 4.2,
+      bobAmp: 0.07,
+      /** Crystal cyan / aqua — matches HUD gem icon */
+      color: 0x5ad4ff,
+      colorDeep: 0x1a7ab8,
+      colorHighlight: 0xc8f4ff,
+      glowColor: 0x6ee8ff,
+      glowPulseSpeed: 5.6,
+    },
   },
 
   spawner: {
@@ -212,6 +287,15 @@ export const gameConfig = {
     intervalAtFull: 0.78,
     maxActive: 16,
     maxActiveAtFull: 22,
+    /**
+     * Rocks are intentionally rarer than bats — sparse obstacles + gem sources.
+     */
+    rock: {
+      initialDelay: 5.5,
+      interval: 5.2,
+      intervalAtFull: 3.8,
+      maxActive: 4,
+    },
   },
 
   segments: {
@@ -252,6 +336,7 @@ export const gameConfig = {
       hit: 0.24,
       enemyDeath: 0.28,
       meatPickup: 0.3,
+      gemPickup: 0.28,
     },
   },
 };

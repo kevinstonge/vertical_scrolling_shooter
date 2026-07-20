@@ -71,40 +71,123 @@ body {
 
 .hud-top {
   display: flex;
-  align-items: center;
-  gap: 1rem;
-  padding: 0.85rem 1rem;
-  background: linear-gradient(to bottom, rgba(10, 12, 28, 0.65), transparent);
+  align-items: stretch;
+  gap: 0.35rem;
+  /* Extra bottom pad so hanging unit labels sit on the bar edge */
+  padding: 0.5rem 0.5rem 0.85rem;
+  background: transparent;
 }
 
-.stat-block {
-  min-width: 0;
-}
-
-.stat-label {
-  font-size: 0.7rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  opacity: 0.85;
-  margin-bottom: 0.25rem;
-}
-
-.health-bar {
+/* Segmented stat cells */
+.stat-cell {
   position: relative;
-  width: min(220px, 36vw);
-  height: 14px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.12);
-  border: 1px solid rgba(255, 255, 255, 0.25);
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.4rem 0.3rem 0.5rem;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 7px;
+  background: rgba(8, 10, 22, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  overflow: visible;
+}
+
+/* Health cell is intentionally a bit narrower than the others */
+.stat-cell--health {
+  flex: 0.72 1 0;
+  max-width: 4.75rem;
+  background: rgba(40, 18, 18, 0.28);
+  border-color: rgba(255, 180, 140, 0.22);
+}
+
+/**
+ * Gems — crystal cyan matching collectibles.gem
+ * (color #5ad4ff / deep #1a7ab8 / highlight #c8f4ff). Vertical, darker bottom.
+ */
+.stat-cell--gems {
+  border-color: rgba(110, 232, 255, 0.28);
+  background: transparent;
+}
+
+.stat-cell--gems .stat-cell-bg {
+  background: linear-gradient(
+    180deg,
+    rgba(90, 212, 255, 0.55) 0%,
+    rgba(42, 150, 200, 0.48) 48%,
+    rgba(14, 70, 105, 0.62) 100%
+  );
+}
+
+/**
+ * Distance — soft sky-violet so it sits between health (warm) and gems (cyan).
+ * Progress fill is left→right stage completion (see gameConfig.stage).
+ */
+.stat-cell--distance {
+  border-color: rgba(170, 150, 255, 0.28);
+  background: transparent;
+}
+
+.stat-cell--distance .stat-cell-bg {
+  background: rgba(18, 14, 40, 0.45);
+}
+
+/**
+ * Score — dragon skin coral (defaultSkin.player.procedural body/wing).
+ * Vertical gradient, darker toward the belly/bottom.
+ */
+.stat-cell--score {
+  border-color: rgba(232, 93, 76, 0.35);
+  background: transparent;
+}
+
+.stat-cell--score .stat-cell-bg {
+  background: linear-gradient(
+    180deg,
+    rgba(248, 130, 110, 0.58) 0%,
+    rgba(232, 93, 76, 0.52) 42%,
+    rgba(140, 48, 40, 0.68) 100%
+  );
+}
+
+/* Clipped fill layer (progress paints inside the cell) */
+.stat-cell-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
   overflow: hidden;
+  z-index: 0;
+  pointer-events: none;
+  background: rgba(0, 0, 0, 0.2);
 }
 
 .health-fill {
-  height: 100%;
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
   width: 100%;
-  border-radius: inherit;
   background: linear-gradient(90deg, #c43c2e, #f07a4a 55%, #f0c14b);
   transition: width 0.12s ease-out;
+  opacity: 0.88;
+}
+
+.distance-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0%;
+  /* Soft indigo → periwinkle; distinct from gem cyan and health warmth */
+  background: linear-gradient(
+    90deg,
+    #5a4ec8 0%,
+    #7b6ef0 45%,
+    #a78bfa 100%
+  );
+  transition: width 0.15s ease-out;
+  opacity: 0.9;
 }
 
 /**
@@ -113,11 +196,10 @@ body {
  */
 .health-heal-glow {
   position: absolute;
-  top: -1px;
-  bottom: -1px;
+  top: 0;
+  bottom: 0;
   left: 0;
   width: 0;
-  border-radius: inherit;
   pointer-events: none;
   opacity: 0;
   background: linear-gradient(
@@ -152,31 +234,79 @@ body {
   }
 }
 
-.currency,
-.distance,
-.score {
-  display: flex;
-  align-items: baseline;
-  gap: 0.35rem;
-  font-size: 1.15rem;
-  font-weight: 700;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
-}
-
-.gem-icon {
-  color: #7ee0ff;
+.stat-value {
+  position: relative;
+  z-index: 1;
   font-size: 0.95rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.05;
+  letter-spacing: 0.02em;
+  color: var(--cream);
+  text-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.75),
+    0 0 8px rgba(0, 0, 0, 0.35);
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: clip;
 }
 
-.distance {
-  margin-left: auto;
+.stat-cell--gems .stat-value {
+  color: #f0fbff;
 }
 
-.distance .unit,
-.score .score-label {
-  font-size: 0.75rem;
-  font-weight: 500;
-  opacity: 0.75;
+.stat-cell--distance .stat-value {
+  color: #efe9ff;
+}
+
+.stat-cell--score .stat-value {
+  color: #fff4ec;
+}
+
+/**
+ * Unit labels sit on the bottom edge of the info bar cells
+ * (half above / half below the border).
+ */
+.stat-unit {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  z-index: 2;
+  transform: translate(-50%, 50%);
+  /* Slightly tighter so longer labels (DISTANCE / SCORE) still fit */
+  font-size: 0.48rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  line-height: 1;
+  white-space: nowrap;
+  color: rgba(255, 246, 232, 0.9);
+  padding: 0.08rem 0.26rem;
+  border-radius: 3px;
+  background: rgba(8, 10, 22, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
+
+.stat-cell--health .stat-unit {
+  border-color: rgba(255, 180, 140, 0.2);
+}
+
+.stat-cell--gems .stat-unit {
+  color: #b8ecff;
+  border-color: rgba(110, 232, 255, 0.28);
+}
+
+.stat-cell--distance .stat-unit {
+  color: #d4ccff;
+  border-color: rgba(170, 150, 255, 0.28);
+}
+
+.stat-cell--score .stat-unit {
+  color: #ffd4c8;
+  border-color: rgba(232, 93, 76, 0.3);
 }
 
 .gameover-stats {
@@ -252,6 +382,32 @@ body:has(.touch-controls:not(.hidden)) .control-hint {
     0 0 6px rgba(196, 77, 255, 0.95),
     0 0 14px rgba(196, 77, 255, 0.7),
     0 0 22px rgba(220, 140, 255, 0.45);
+}
+
+/**
+ * Gem currency cue: white fill + deep cyan outline,
+ * aqua glow matching collectibles.gem.glowColor (#6ee8ff).
+ */
+.float-text--gem {
+  font-size: 0.82rem;
+  letter-spacing: 0.12em;
+  color: #f5fdff;
+  -webkit-text-stroke: 1.15px #0a3a52;
+  paint-order: stroke fill;
+  text-shadow:
+    /* hard cyan outline (stroke fallback for non-webkit) */
+    1px 0 0 #083448,
+    -1px 0 0 #083448,
+    0 1px 0 #083448,
+    0 -1px 0 #083448,
+    1px 1px 0 #083448,
+    -1px 1px 0 #083448,
+    1px -1px 0 #083448,
+    -1px -1px 0 #083448,
+    /* crystal cyan glow */
+    0 0 6px rgba(110, 232, 255, 0.95),
+    0 0 14px rgba(90, 212, 255, 0.75),
+    0 0 22px rgba(200, 244, 255, 0.45);
 }
 
 @keyframes float-text-pop {

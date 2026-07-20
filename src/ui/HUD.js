@@ -1,3 +1,6 @@
+import { gameConfig } from '../data/gameConfig.js';
+import { formatCompact } from './formatCompact.js';
+
 /**
  * HTML HUD bindings — health, currency, distance, score, control hints.
  */
@@ -5,8 +8,10 @@ export class HUD {
   constructor() {
     this.healthFill = document.getElementById('health-fill');
     this.healthHealGlow = document.getElementById('health-heal-glow');
+    this.healthValueEl = document.getElementById('health-value');
     this.currencyEl = document.getElementById('currency-value');
     this.distanceEl = document.getElementById('distance-value');
+    this.distanceFill = document.getElementById('distance-fill');
     this.scoreEl = document.getElementById('score-value');
     this.controlHint = document.getElementById('control-hint');
     this.gameOverScore = document.getElementById('gameover-score');
@@ -28,10 +33,14 @@ export class HUD {
   update(player, device, score = 0) {
     const maxHp = player.maxHealth || 100;
     const hp = player.health;
+    const pct = maxHp > 0 ? Math.max(0, Math.min(100, (hp / maxHp) * 100)) : 0;
 
     if (this.healthFill) {
-      const pct = Math.max(0, Math.min(100, (hp / maxHp) * 100));
       this.healthFill.style.width = `${pct}%`;
+    }
+    if (this.healthValueEl) {
+      // Percentage as the value (no % glyph) — compact for odd maxHealth
+      this.healthValueEl.textContent = formatCompact(pct);
     }
 
     // Flash the *added* segment when health increases (meat pickup, etc.).
@@ -47,19 +56,38 @@ export class HUD {
     this._lastHealth = hp;
 
     if (this.currencyEl) {
-      this.currencyEl.textContent = String(Math.floor(player.currency));
+      this.currencyEl.textContent = formatCompact(player.currency);
     }
     if (this.distanceEl) {
-      this.distanceEl.textContent = String(Math.floor(player.distance));
+      this.distanceEl.textContent = formatCompact(player.distance);
     }
+    this._updateDistanceProgress(player.distance ?? 0);
     if (this.scoreEl) {
-      this.scoreEl.textContent = String(Math.floor(score));
+      this.scoreEl.textContent = formatCompact(score);
     }
 
     if (device && device !== this._lastDevice && this.controlHint) {
       this._lastDevice = device;
       this.controlHint.textContent = this._hintFor(device);
     }
+  }
+
+  /**
+   * Left→right fill for stage progress inside the distance cell.
+   *
+   * Intention: once real stages exist, this should use the *current stage's*
+   * length and the player's progress *into that stage* (not necessarily total
+   * run distance). Until then we use gameConfig.stage.length as a single
+   * placeholder stage (3k units) and clamp at 100% so the bar never overflows.
+   *
+   * @param {number} distance
+   */
+  _updateDistanceProgress(distance) {
+    if (!this.distanceFill) return;
+    const stageLen = gameConfig.stage?.length ?? 3000;
+    const t =
+      stageLen > 0 ? Math.max(0, Math.min(1, distance / stageLen)) : 0;
+    this.distanceFill.style.width = `${t * 100}%`;
   }
 
   /**
@@ -185,10 +213,10 @@ export class HUD {
     el.classList.toggle('hidden', !show);
     if (show) {
       if (this.gameOverScore) {
-        this.gameOverScore.textContent = String(Math.floor(stats.score ?? 0));
+        this.gameOverScore.textContent = formatCompact(stats.score ?? 0);
       }
       if (this.gameOverDistance) {
-        this.gameOverDistance.textContent = String(Math.floor(stats.distance ?? 0));
+        this.gameOverDistance.textContent = formatCompact(stats.distance ?? 0);
       }
     }
   }

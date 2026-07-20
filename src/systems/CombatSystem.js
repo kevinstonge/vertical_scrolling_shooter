@@ -3,14 +3,16 @@ import { gameConfig } from '../data/gameConfig.js';
 import { ObjectPool } from '../core/ObjectPool.js';
 import { Projectile } from '../entities/Projectile.js';
 import { Enemy } from '../entities/Enemy.js';
+import { RockEnemy } from '../entities/RockEnemy.js';
 import { MeatPickup } from '../entities/MeatPickup.js';
+import { GemPickup } from '../entities/GemPickup.js';
 import {
   weaponPowerFromDamage,
   enemyStrengthFromStats,
 } from '../audio/powerModel.js';
 
 /**
- * Fireballs, bat spawner, collisions, light juice (shake).
+ * Fireballs, bat/rock spawners, collisions, light juice (shake).
  * All combat entities live in focus-local space (same as the player).
  */
 export class CombatSystem {
@@ -52,6 +54,18 @@ export class CombatSystem {
       gameConfig.spawner.maxActiveAtFull ?? gameConfig.spawner.maxActive ?? 22,
     );
 
+    this.rocks = new ObjectPool(
+      () => {
+        const r = new RockEnemy();
+        const rockSkin = skin.enemies?.rock;
+        if (rockSkin) r.configureVisual(rockSkin);
+        this.root.add(r.group);
+        return r;
+      },
+      (r) => r.kill(),
+      gameConfig.spawner.rock?.maxActive ?? 4,
+    );
+
     this.meat = new ObjectPool(
       () => {
         const m = new MeatPickup();
@@ -62,8 +76,20 @@ export class CombatSystem {
       12,
     );
 
+    this.gems = new ObjectPool(
+      () => {
+        const g = new GemPickup();
+        this.root.add(g.group);
+        return g;
+      },
+      (g) => g.kill(),
+      16,
+    );
+
     this._fireCd = 0;
     this._spawnTimer = gameConfig.spawner.initialDelay;
+    this._rockSpawnTimer =
+      gameConfig.spawner.rock?.initialDelay ?? 5.5;
     this._shake = 0;
     this.score = 0;
     this.enabled = true;
@@ -72,9 +98,13 @@ export class CombatSystem {
   reset() {
     this.projectiles.releaseAll((p) => p.kill());
     this.enemies.releaseAll((e) => e.kill());
+    this.rocks.releaseAll((r) => r.kill());
     this.meat.releaseAll((m) => m.kill());
+    this.gems.releaseAll((g) => g.kill());
     this._fireCd = 0;
     this._spawnTimer = gameConfig.spawner.initialDelay;
+    this._rockSpawnTimer =
+      gameConfig.spawner.rock?.initialDelay ?? 5.5;
     this._shake = 0;
     this.score = 0;
     this.enabled = true;
@@ -128,6 +158,15 @@ export class CombatSystem {
       this._spawnTimer = this._spawnInterval(progress);
     }
 
+    // --- Spawn rocks (rarer; separate cap) ---
+    this._rockSpawnTimer -= dt;
+    const rockCfg = gameConfig.spawner.rock ?? {};
+    const rockMax = rockCfg.maxActive ?? 4;
+    if (this._rockSpawnTimer <= 0 && this.rocks.activeCount < rockMax) {
+      this._spawnRock(bounds);
+      this._rockSpawnTimer = this._rockSpawnInterval(progress);
+    }
+
     // --- Enemies (alive + dying death-FX) ---
     const cull = {
       minY: bounds.minY - 3,
@@ -148,6 +187,15 @@ export class CombatSystem {
     }
     for (const e of toReleaseE) this.enemies.release(e);
 
+    // --- Rocks ---
+    const toReleaseR = [];
+    for (const r of this.rocks.active()) {
+      if (!r.update(dt, cull)) {
+        toReleaseR.push(r);
+      }
+    }
+    for (const r of toReleaseR) this.rocks.release(r);
+
     // --- Meat pickups (fall, pulse, expire) ---
     const toReleaseM = [];
     for (const m of this.meat.active()) {
@@ -157,42 +205,50 @@ export class CombatSystem {
     }
     for (const m of toReleaseM) this.meat.release(m);
 
-    // --- Collisions: fireball ↔ enemy (alive only; dying is not collidable) ---
+    // --- Gem pickups ---
+    const toReleaseG = [];
+    for (const g of this.gems.active()) {
+      if (!g.update(dt, { minY: cull.minY })) {
+        toReleaseG.push(g);
+      }
+    }
+    for (const g of toReleaseG) this.gems.release(g);
+
+    // --- Collisions: fireball ↔ bat / rock (alive only; dying is not collidable) ---
     // Off-screen hits are ignored entirely (no damage, SFX, score, or drops).
-    // Fireballs pass through enemies outside the play frame until they enter view.
     for (const p of [...this.projectiles.active()]) {
       if (!p.alive) continue;
+      let hitSomething = false;
+
       for (const e of [...this.enemies.active()]) {
         if (!e.alive) continue;
         if (!this._inView(e.x, e.y, bounds)) continue;
         if (this._circlesHit(p.x, p.y, p.radius, e.x, e.y, e.radius)) {
-          const hitPayload = {
-            weapon: p.weapon ?? 'fireball',
-            damage: p.damage,
-            power: p.power ?? weaponPowerFromDamage(p.damage),
-            enemyType: e.type,
-            enemyMaxHealth: e.maxHealth,
-          };
-          p.kill();
-          this.projectiles.release(p);
-          const killed = e.takeDamage(p.damage);
-          // Hit SFX always; death SFX is separate (and more characterful)
-          this.events.emit('enemy:hit', { ...hitPayload, killed });
-          if (killed) {
-            // Keep entity active while death burst plays; update() releases when done
-            this._onEnemyKilled(e);
-          }
+          this._resolveFireballHit(p, e);
+          hitSomething = true;
+          break;
+        }
+      }
+      if (hitSomething) continue;
+
+      for (const r of [...this.rocks.active()]) {
+        if (!r.alive) continue;
+        if (!this._inView(r.x, r.y, bounds)) continue;
+        if (this._circlesHit(p.x, p.y, p.radius, r.x, r.y, r.radius)) {
+          this._resolveFireballHit(p, r);
           break;
         }
       }
     }
 
-    // --- Collisions: player ↔ enemy (mutual damage; dive-bomb = suicide hit) ---
+    // --- Collisions: player ↔ bat (mutual) / rock (player-only damage) ---
     if (player._invuln <= 0) {
+      let contactResolved = false;
+
       for (const e of [...this.enemies.active()]) {
         if (!e.alive) continue;
         if (
-          this._circlesHit(
+          !this._circlesHit(
             player.group.position.x,
             player.group.position.y,
             player.radius,
@@ -201,53 +257,83 @@ export class CombatSystem {
             e.radius,
           )
         ) {
-          // Dive-bomb: bat sacrifices itself on impact (no partial body scrape)
-          if (e.isDiveBombing) {
-            const diveMul =
-              gameConfig.enemies.bat.aggression?.diveBomb?.contactMul ?? 1.35;
-            const dmg = Math.round(
-              (e.contactDamage ?? gameConfig.player.collisionDamageToPlayer) *
-                diveMul,
-            );
-            e.startDeath();
-            this.events.emit('enemy:hit', {
-              weapon: 'dive',
-              damage: e.maxHealth,
-              power: weaponPowerFromDamage(e.maxHealth),
-              enemyType: e.type,
-              enemyMaxHealth: e.maxHealth,
-              killed: true,
-            });
-            this._onEnemyKilled(e);
-            playerDied = player.damage(dmg) || playerDied;
-            this._shake = Math.max(this._shake, 0.32);
-            this.events.emit('player:hurt', { amount: dmg, source: 'dive' });
-            break;
-          }
+          continue;
+        }
 
-          const bodyDmg = gameConfig.player.collisionDamageToEnemy;
-          const bodyPower = weaponPowerFromDamage(bodyDmg);
-          const batDied = e.takeDamage(bodyDmg);
+        // Dive-bomb: bat sacrifices itself on impact
+        if (e.isDiveBombing) {
+          const diveMul =
+            gameConfig.enemies.bat.aggression?.diveBomb?.contactMul ?? 1.35;
+          const dmg = Math.round(
+            (e.contactDamage ?? gameConfig.player.collisionDamageToPlayer) *
+              diveMul,
+          );
+          e.startDeath();
           this.events.emit('enemy:hit', {
-            weapon: 'body',
-            damage: bodyDmg,
-            power: bodyPower,
+            weapon: 'dive',
+            damage: e.maxHealth,
+            power: weaponPowerFromDamage(e.maxHealth),
             enemyType: e.type,
             enemyMaxHealth: e.maxHealth,
-            killed: batDied,
+            killed: true,
           });
-          if (batDied) {
-            this._onEnemyKilled(e);
+          this._onEnemyKilled(e);
+          playerDied = player.damage(dmg) || playerDied;
+          this._shake = Math.max(this._shake, 0.32);
+          this.events.emit('player:hurt', { amount: dmg, source: 'dive' });
+          contactResolved = true;
+          break;
+        }
+
+        const bodyDmg = gameConfig.player.collisionDamageToEnemy;
+        const bodyPower = weaponPowerFromDamage(bodyDmg);
+        const batDied = e.takeDamage(bodyDmg);
+        this.events.emit('enemy:hit', {
+          weapon: 'body',
+          damage: bodyDmg,
+          power: bodyPower,
+          enemyType: e.type,
+          enemyMaxHealth: e.maxHealth,
+          killed: batDied,
+        });
+        if (batDied) {
+          this._onEnemyKilled(e);
+        }
+
+        const dmg =
+          e.contactDamage ?? gameConfig.player.collisionDamageToPlayer;
+        playerDied = player.damage(dmg) || playerDied;
+        this._shake = Math.max(this._shake, 0.22);
+        this.events.emit('player:hurt', { amount: dmg });
+        contactResolved = true;
+        break;
+      }
+
+      if (!contactResolved) {
+        for (const r of [...this.rocks.active()]) {
+          if (!r.alive) continue;
+          if (
+            !this._circlesHit(
+              player.group.position.x,
+              player.group.position.y,
+              player.radius,
+              r.x,
+              r.y,
+              r.radius,
+            )
+          ) {
+            continue;
           }
 
-          // Player takes contact damage
+          // Rock: damages player, takes no body damage itself
           const dmg =
-            e.contactDamage ?? gameConfig.player.collisionDamageToPlayer;
+            r.contactDamage ?? gameConfig.player.collisionDamageToPlayer;
           playerDied = player.damage(dmg) || playerDied;
-          this._shake = Math.max(this._shake, 0.22);
-          this.events.emit('player:hurt', { amount: dmg });
-
-          // Only one contact resolve per frame while invuln starts
+          this._shake = Math.max(this._shake, 0.26);
+          this.events.emit('player:hurt', {
+            amount: dmg,
+            source: 'rock',
+          });
           break;
         }
       }
@@ -301,6 +387,32 @@ export class CombatSystem {
       if (player.health >= player.maxHealth) break;
     }
 
+    // --- Collisions: player ↔ gem ---
+    for (const g of [...this.gems.active()]) {
+      if (!g.alive) continue;
+      if (
+        !this._circlesHit(
+          player.group.position.x,
+          player.group.position.y,
+          player.radius,
+          g.x,
+          g.y,
+          g.radius,
+        )
+      ) {
+        continue;
+      }
+
+      const value = g.value;
+      player.currency = (player.currency ?? 0) + value;
+      this.events.emit('pickup:gem', {
+        value,
+        currency: player.currency,
+      });
+      g.kill();
+      this.gems.release(g);
+    }
+
     // Decay screen shake
     if (this._shake > 0) {
       this._shake = Math.max(0, this._shake - dt);
@@ -328,6 +440,28 @@ export class CombatSystem {
       damage,
       power,
     });
+  }
+
+  /**
+   * Fireball hits any damageable combatant (bat or rock).
+   * @param {import('../entities/Projectile.js').Projectile} p
+   * @param {{ alive: boolean, type: string, maxHealth: number, takeDamage: (n: number) => boolean, x: number, y: number }} target
+   */
+  _resolveFireballHit(p, target) {
+    const hitPayload = {
+      weapon: p.weapon ?? 'fireball',
+      damage: p.damage,
+      power: p.power ?? weaponPowerFromDamage(p.damage),
+      enemyType: target.type,
+      enemyMaxHealth: target.maxHealth,
+    };
+    p.kill();
+    this.projectiles.release(p);
+    const killed = target.takeDamage(p.damage);
+    this.events.emit('enemy:hit', { ...hitPayload, killed });
+    if (killed) {
+      this._onEnemyKilled(target);
+    }
   }
 
   /**
@@ -359,6 +493,72 @@ export class CombatSystem {
       aggression: agr,
       canDiveBomb,
     });
+  }
+
+  /**
+   * Map-stationary rock: random X, enters from above the frame, drifts down.
+   * @param {{ minX: number, maxX: number, maxY: number }} bounds
+   */
+  _spawnRock(bounds) {
+    const base = gameConfig.enemies.rock;
+    if (!base) return;
+
+    const margin = 0.9;
+    const minX = bounds.minX + margin;
+    const maxX = bounds.maxX - margin;
+    const x = minX + Math.random() * Math.max(0.1, maxX - minX);
+    const y = bounds.maxY + 1.4 + Math.random() * 1.8;
+
+    const scaleMin = base.scaleMin ?? 0.88;
+    const scaleMax = base.scaleMax ?? 1.18;
+    const scale = scaleMin + Math.random() * (scaleMax - scaleMin);
+
+    const bumpBase = base.bumpiness ?? 0.42;
+    const bumpVar = base.bumpinessVariance ?? 0.18;
+    const bumpiness = THREE.MathUtils.clamp(
+      bumpBase + (Math.random() * 2 - 1) * bumpVar,
+      0.15,
+      0.85,
+    );
+
+    const hv = base.healthVariance ?? 0.18;
+    const healthMul = 1 + (Math.random() * 2 - 1) * hv;
+    const health = Math.max(
+      20,
+      Math.round((base.health ?? 48) * healthMul),
+    );
+
+    // Larger rocks are slightly tankier and hit harder
+    const sizeBias = 0.85 + (scale - scaleMin) / Math.max(0.01, scaleMax - scaleMin) * 0.3;
+    const stats = {
+      ...base,
+      health: Math.round(health * sizeBias),
+      radius: (base.radius ?? 0.55) * scale,
+      speed: base.speed ?? gameConfig.playfield.scrollSpeed ?? 6,
+      score: Math.round((base.score ?? 25) * (0.9 + (scale - 0.9) * 0.5)),
+      contactDamage: Math.round((base.contactDamage ?? 18) * sizeBias),
+    };
+
+    const r = this.rocks.acquire();
+    r.spawn({
+      x,
+      y,
+      z: 0.08,
+      stats,
+      scale,
+      bumpiness,
+      seed: Math.random() * 10000,
+    });
+  }
+
+  /**
+   * @param {number} progress 0..1
+   */
+  _rockSpawnInterval(progress) {
+    const s = gameConfig.spawner.rock ?? {};
+    const start = s.interval ?? 5.2;
+    const end = s.intervalAtFull ?? 3.8;
+    return this._lerp(start, end, progress);
   }
 
   /**
@@ -480,10 +680,10 @@ export class CombatSystem {
   }
 
   /**
-   * @param {Enemy} e
+   * @param {{ type: string, scoreValue: number, maxHealth: number, contactDamage?: number, x: number, y: number, group?: { position?: { z?: number } } }} e
    */
   _onEnemyKilled(e) {
-    this.score += e.scoreValue;
+    this.score += e.scoreValue ?? 0;
     const strength = enemyStrengthFromStats(e);
     this.events.emit('enemy:killed', {
       type: e.type,
@@ -493,7 +693,13 @@ export class CombatSystem {
       strength,
     });
     this._shake = Math.max(this._shake, 0.08);
-    this._tryDropMeat(e, strength);
+
+    // Drops by type: bats → meat; rocks → gems (high chance)
+    if (e.type === 'rock') {
+      this._tryDropGem(e);
+    } else {
+      this._tryDropMeat(e, strength);
+    }
   }
 
   /**
@@ -501,7 +707,7 @@ export class CombatSystem {
    * Balance: dropChance * baseHeal ≈ 1 HP expected per basic-bat kill
    * (so ~100 bats ≈ one full health bar on average).
    *
-   * @param {Enemy} e
+   * @param {{ x: number, y: number, group?: { position?: { z?: number } } }} e
    * @param {number} strength
    */
   _tryDropMeat(e, strength) {
@@ -522,6 +728,33 @@ export class CombatSystem {
     const m = this.meat.acquire();
     m.spawn(e.x, e.y, (e.group?.position?.z ?? 0.1) + 0.05, {
       healAmount,
+      scale,
+    });
+  }
+
+  /**
+   * High-probability gem drop from rocks (~70%).
+   * @param {{ x: number, y: number, group?: { position?: { z?: number } } }} e
+   */
+  _tryDropGem(e) {
+    const cfg = gameConfig.collectibles?.gem;
+    if (!cfg) return;
+
+    if (Math.random() > (cfg.dropChance ?? 0.7)) return;
+
+    let value = cfg.baseValue ?? 1;
+    const variance = cfg.valueVariance ?? 0.35;
+    const randMul = 1 + (Math.random() * 2 - 1) * variance;
+    value = Math.max(1, Math.round(value * randMul));
+
+    if (Math.random() < (cfg.bigChance ?? 0.12)) {
+      value = Math.max(1, Math.round(value * (cfg.bigMul ?? 3)));
+    }
+
+    const scale = value / (cfg.baseValue || 1);
+    const g = this.gems.acquire();
+    g.spawn(e.x, e.y, (e.group?.position?.z ?? 0.08) + 0.06, {
+      value,
       scale,
     });
   }
