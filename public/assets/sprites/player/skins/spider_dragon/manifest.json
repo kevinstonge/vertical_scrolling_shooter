@@ -1,0 +1,34 @@
+{
+  "id": "spider_dragon",
+  "name": "Spider-Dragon",
+  "cellSize": 256,
+  "emblem": "emblem_logo_black_on_white.png",
+  "notes": "Black dragon silhouette emblem; bright teal eyes on front",
+  "clips": {
+    "front": { "file": "front.png" },
+    "backBase": { "file": "back_base.png" },
+    "fly": {
+      "file": "fly_sheet.png",
+      "cols": 4,
+      "rows": 1,
+      "frameCount": 4,
+      "fps": 10,
+      "loop": true
+    },
+    "hit": {
+      "file": "hit_sheet.png",
+      "cols": 4,
+      "rows": 1,
+      "frameCount": 4,
+      "fps": 12,
+      "loop": false
+    }
+  },
+  "procedural": {
+    "bodyColor": "0xe53935",
+    "bellyColor": "0x1e3a8a",
+    "wingColor": "0x1d4ed8",
+    "hornColor": "0xf0c14b",
+    "eyeColor": "0x1a9e8a"
+  }
+}

@@ -83,8 +83,26 @@ export const neonPurpleSkin = pack('neon_purple', 'Neon Purple', {
   eyeColor: 0x1a1430,
 });
 
+/**
+ * Web-suit costume (hero red/blue with webbing).
+ * Black dragon silhouette emblem + bright teal eyes.
+ * Logo: skins/spider_dragon/emblem_logo_black_on_white.png
+ */
+export const spiderDragonSkin = pack('spider_dragon', 'Spider-Dragon', {
+  bodyColor: 0xe53935,
+  bellyColor: 0x1e3a8a,
+  wingColor: 0x1d4ed8,
+  hornColor: 0xf0c14b,
+  eyeColor: 0x1a9e8a,
+});
+
 /** Ordered list for title-screen cycle */
-export const playerSkinList = [coralSkin, emeraldSkin, neonPurpleSkin];
+export const playerSkinList = [
+  coralSkin,
+  emeraldSkin,
+  neonPurpleSkin,
+  spiderDragonSkin,
+];
 
 /** @type {Record<string, typeof coralSkin>} */
 export const playerSkinsById = Object.fromEntries(
@@ -98,6 +116,8 @@ export const PLAYER_SKIN_STORAGE_KEY = 'dragonScroll.playerSkin';
  * @param {string | null | undefined} id
  */
 export function resolvePlayerSkin(id) {
+  // Legacy id from the spider_dragon_2 work folder (renamed to spider_dragon)
+  if (id === 'spider_dragon_2') id = 'spider_dragon';
   if (id && playerSkinsById[id]) return playerSkinsById[id];
   return playerSkinsById[DEFAULT_PLAYER_SKIN_ID] ?? coralSkin;
 }
@@ -107,7 +127,15 @@ export function resolvePlayerSkin(id) {
  */
 export function loadStoredPlayerSkinId() {
   try {
-    const raw = localStorage.getItem(PLAYER_SKIN_STORAGE_KEY);
+    let raw = localStorage.getItem(PLAYER_SKIN_STORAGE_KEY);
+    if (raw === 'spider_dragon_2') {
+      raw = 'spider_dragon';
+      try {
+        localStorage.setItem(PLAYER_SKIN_STORAGE_KEY, raw);
+      } catch {
+        /* ignore */
+      }
+    }
     if (raw && playerSkinsById[raw]) return raw;
   } catch {
     /* private mode / blocked storage */
