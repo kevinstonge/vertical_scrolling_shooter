@@ -97,34 +97,10 @@ export const spiderDragonSkin = pack('spider_dragon', 'Spider-Dragon', {
 });
 
 /**
- * 1980s neon fashion costume: hot magenta body, cyan wings, sweatband,
- * cyan wayfarers, lightning/triangle face paint, wristbands.
- */
-export const rad80sSkin = pack('rad_80s', 'Rad 80s', {
-  bodyColor: 0xff2d95,
-  bellyColor: 0xffe8c8,
-  wingColor: 0x00d4ff,
-  hornColor: 0xf0c14b,
-  eyeColor: 0x1a1430,
-});
-
-/**
- * 80s fashion v2: Memphis graphic tee, blue jeans, yellow/cyan headband
- * (contrasts skin), cyan shades, face paint. Coral-pink scales under clothes.
- */
-export const rad80sV2Skin = pack('rad_80s_v2', 'Rad 80s v2', {
-  bodyColor: 0xe85d4c,
-  bellyColor: 0xffe8c8,
-  wingColor: 0x00d4ff,
-  hornColor: 0xf0c14b,
-  eyeColor: 0x1a1430,
-});
-
-/**
- * 80s fashion v3: same coral dragon + Memphis geometric graphic tee only.
+ * 1980s fashion costume: coral dragon + Memphis geometric graphic tee.
  * Wayfarer sunglasses on front portrait; bare scale legs (no pants).
  */
-export const rad80sV3Skin = pack('rad_80s_v3', 'Rad 80s v3', {
+export const rad80sSkin = pack('rad_80s', 'Rad 80s', {
   bodyColor: 0xe85d4c,
   bellyColor: 0xffe8c8,
   wingColor: 0xc44a3a,
@@ -139,8 +115,6 @@ export const playerSkinList = [
   neonPurpleSkin,
   spiderDragonSkin,
   rad80sSkin,
-  rad80sV2Skin,
-  rad80sV3Skin,
 ];
 
 /** @type {Record<string, typeof coralSkin>} */
@@ -155,8 +129,9 @@ export const PLAYER_SKIN_STORAGE_KEY = 'dragonScroll.playerSkin';
  * @param {string | null | undefined} id
  */
 export function resolvePlayerSkin(id) {
-  // Legacy id from the spider_dragon_2 work folder (renamed to spider_dragon)
+  // Legacy ids from earlier skin folders / variants
   if (id === 'spider_dragon_2') id = 'spider_dragon';
+  if (id === 'rad_80s_v2' || id === 'rad_80s_v3') id = 'rad_80s';
   if (id && playerSkinsById[id]) return playerSkinsById[id];
   return playerSkinsById[DEFAULT_PLAYER_SKIN_ID] ?? coralSkin;
 }
@@ -169,6 +144,14 @@ export function loadStoredPlayerSkinId() {
     let raw = localStorage.getItem(PLAYER_SKIN_STORAGE_KEY);
     if (raw === 'spider_dragon_2') {
       raw = 'spider_dragon';
+      try {
+        localStorage.setItem(PLAYER_SKIN_STORAGE_KEY, raw);
+      } catch {
+        /* ignore */
+      }
+    }
+    if (raw === 'rad_80s_v2' || raw === 'rad_80s_v3') {
+      raw = 'rad_80s';
       try {
         localStorage.setItem(PLAYER_SKIN_STORAGE_KEY, raw);
       } catch {

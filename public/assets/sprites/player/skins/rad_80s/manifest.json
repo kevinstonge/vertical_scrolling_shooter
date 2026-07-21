@@ -2,7 +2,7 @@
   "id": "rad_80s",
   "name": "Rad 80s",
   "cellSize": 256,
-  "notes": "80s neon fashion: hot pink, cyan wings, sweatband, sunglasses, face paint",
+  "notes": "Coral dragon + Memphis tee; shades front only; back/fly/hit torso shirt only no free arms; no pants",
   "clips": {
     "front": {
       "file": "front.png"
@@ -28,9 +28,9 @@
     }
   },
   "procedural": {
-    "bodyColor": "0xff2d95",
+    "bodyColor": "0xe85d4c",
     "bellyColor": "0xffe8c8",
-    "wingColor": "0xd4ff",
+    "wingColor": "0xc44a3a",
     "hornColor": "0xf0c14b",
     "eyeColor": "0x1a1430"
   }
