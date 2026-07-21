@@ -1,0 +1,40 @@
+{
+  "fly": {
+    "url": "/assets/sprites/enemies/stage1_boss_fly_sheet.png",
+    "cols": 4,
+    "rows": 1,
+    "frameCount": 4,
+    "fps": 8
+  },
+  "hit": {
+    "url": "/assets/sprites/enemies/stage1_boss_hit_sheet.png",
+    "cols": 4,
+    "rows": 1,
+    "frameCount": 4,
+    "fps": 10
+  },
+  "attack": {
+    "url": "/assets/sprites/enemies/stage1_boss_attack_sheet.png",
+    "cols": 4,
+    "rows": 1,
+    "frameCount": 4,
+    "fps": 8
+  },
+  "barrels": {
+    "left": {
+      "u": 0.3809,
+      "v": 0.6816,
+      "xNorm": -0.1191,
+      "yNorm": -0.1816
+    },
+    "right": {
+      "u": 0.6719,
+      "v": 0.7188,
+      "xNorm": 0.1719,
+      "yNorm": -0.2188
+    },
+    "note": "u,v top-left cell; xNorm/yNorm center-relative, +Y up"
+  },
+  "cell": 512,
+  "source": "v4 edit-chain from clean_base (flood-key alpha)"
+}

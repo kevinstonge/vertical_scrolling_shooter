@@ -248,6 +248,7 @@ export class BackgroundWorld {
    * Call when beginning a new run (title start or death retry).
    */
   reset() {
+    this.scrollSpeed = gameConfig.playfield.scrollSpeed;
     this.scrollY = 0;
     this._rngState = 12345;
     this._placeSegments(0);

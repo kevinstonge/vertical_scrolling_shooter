@@ -400,7 +400,9 @@ export class Game {
       this._updateCamera(dt);
     }
 
-    this.hud.update(this.player, this.input.lastDevice, this.combat?.score ?? 0);
+    this.hud.update(this.player, this.input.lastDevice, this.combat?.score ?? 0, {
+      bossFightActive: this.combat?.isBossFightActive?.() ?? false,
+    });
     this._render();
   }
 
@@ -436,7 +438,14 @@ export class Game {
    * @param {number} dt
    */
   _updatePlaying(dt) {
-    const scrollSpeed = this.world.scrollSpeed;
+    // Boss arena: stop (or heavily slow) camera/world scroll so the fight
+    // stays on-screen and the player can fly freely under the boss.
+    const bossMul = this.combat?.isBossFightActive?.()
+      ? (gameConfig.stage?.bossPhaseScrollMul ?? 0)
+      : 1;
+    const baseScroll = gameConfig.playfield.scrollSpeed;
+    const scrollSpeed = baseScroll * bossMul;
+    this.world.scrollSpeed = scrollSpeed;
 
     // Advance journey upward
     this.focus.position.y += scrollSpeed * dt;

@@ -4,6 +4,7 @@ import { playHit } from './synths/hit.js';
 import { playEnemyDeath } from './synths/enemyDeath.js';
 import { playMeatPickup } from './synths/meatPickup.js';
 import { playGemPickup } from './synths/gemPickup.js';
+import { playBossLaser } from './synths/bossLaser.js';
 import {
   weaponPowerFromDamage,
   enemyStrengthFromStats,
@@ -52,6 +53,7 @@ export class SoundManager {
       ['enemyDeath', playEnemyDeath],
       ['meatPickup', playMeatPickup],
       ['gemPickup', playGemPickup],
+      ['bossLaser', playBossLaser],
     ]);
 
     /** Per-sound default volumes (pre-sfxVolume / power scale). */
@@ -61,6 +63,7 @@ export class SoundManager {
       enemyDeath: gameConfig.audio?.sfx?.enemyDeath ?? 0.28,
       meatPickup: gameConfig.audio?.sfx?.meatPickup ?? 0.3,
       gemPickup: gameConfig.audio?.sfx?.gemPickup ?? 0.28,
+      bossLaser: gameConfig.audio?.sfx?.bossLaser ?? 0.22,
     };
 
     this.music = new MusicSequencer(
@@ -115,10 +118,37 @@ export class SoundManager {
             maxHealth: payload?.maxHealth,
             scoreValue: payload?.score,
           });
+        const type = payload?.type ?? 'bat';
+        // Boss: same death synth as other enemies, louder + layered second
+        // hit staggered ~0.2s for a longer, heavier boom.
+        if (type === 'stage1Boss') {
+          const vol = 1.55;
+          this.play('enemyDeath', {
+            strength: Math.max(strength, 2.2),
+            type,
+            volume: vol,
+          });
+          // Second layer slightly softer / detuned via random synth internals
+          const ctx = this._ensureContext();
+          const when = ctx ? ctx.currentTime + 0.2 : undefined;
+          this.play('enemyDeath', {
+            strength: Math.max(strength * 0.85, 1.8),
+            type,
+            volume: vol * 0.85,
+            when,
+          });
+          return;
+        }
         this.play('enemyDeath', {
           strength,
-          type: payload?.type ?? 'bat',
+          type,
         });
+      }),
+    );
+
+    this._unsubs.push(
+      this.events.on('boss:fire', () => {
+        this.play('bossLaser', { power: 1 });
       }),
     );
 

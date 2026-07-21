@@ -4,6 +4,38 @@ Session-by-session record. Read this + `plan.md` at the start of every session.
 
 ---
 
+## 2026-07-21 — Stage-1 boss (testing slice)
+
+### What landed
+
+1. **Stage length = 100** (test) — `gameConfig.stage.length`; at threshold other spawns drop to **10%** frequency and the boss appears once.
+2. **Assets** — fly / hit / attack sprite sheets from `stage1_boss.jpg` → `public/assets/sprites/enemies/stage1_boss_*_sheet.png` (+ manifest). Video gen blocked (ZDR); keyframe image_edit used instead.
+3. **`Stage1Boss` entity** — ~30% playfield width, top-third looping paths, SpriteAnimator, barrel UV telegraph glows, 3-shot dual-laser burst / 2s cooldown, palette explosion + gem/meat cluster.
+4. **Lasers** — `Projectile` supports `bossLaser` (fast short red beams, Three.js only; no baked muzzle FX on sprites).
+5. **CombatSystem** — boss spawn/reset, fireball→boss, laser→player, boss loot drops.
+
+### How to test
+
+- Fly ~17s at base scroll (distance 100) → boss + sparse bats/rocks.
+- Watch barrel tip glow before each 3-shot burst; dodge with telegraph, not reaction to the beam.
+- Kill boss → large explosion, large/small gems + meat.
+
+### Files
+
+- `docs/stage1_boss_plan.md`
+- `src/entities/Stage1Boss.js`, `Projectile.js`, `systems/CombatSystem.js`
+- `src/data/gameConfig.js`, `src/data/skins/defaultSkin.js`
+- `public/assets/sprites/enemies/stage1_boss*`
+- `_asset_work/stage1_boss/`
+
+### Notes / follow-ups
+
+- Restore `stage.length` toward 3000 when done testing.
+- Refine barrel UV if glow doesn’t sit on muzzle tips in-game.
+- Optional boss BGM via existing music track registry.
+
+---
+
 ## 2026-07-21 — Player palette skins (Emerald + Neon Purple)
 
 ### What landed

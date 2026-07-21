@@ -29,8 +29,9 @@ export class HUD {
    * @param {{ health: number, maxHealth: number, currency: number, distance: number }} player
    * @param {string} [device]
    * @param {number} [score=0]
+   * @param {{ bossFightActive?: boolean }} [opts]
    */
-  update(player, device, score = 0) {
+  update(player, device, score = 0, opts = {}) {
     const maxHp = player.maxHealth || 100;
     const hp = player.health;
     const pct = maxHp > 0 ? Math.max(0, Math.min(100, (hp / maxHp) * 100)) : 0;
@@ -61,7 +62,7 @@ export class HUD {
     if (this.distanceEl) {
       this.distanceEl.textContent = formatCompact(player.distance);
     }
-    this._updateDistanceProgress(player.distance ?? 0);
+    this._updateDistanceProgress(player.distance ?? 0, !!opts.bossFightActive);
     if (this.scoreEl) {
       this.scoreEl.textContent = formatCompact(score);
     }
@@ -73,20 +74,28 @@ export class HUD {
   }
 
   /**
-   * Left→right fill for stage progress inside the distance cell.
+   * Left→right fill for progress within the current stage.
+   * Fills with distance into the stage; stays full during the boss fight;
+   * snaps empty once the boss is gone (fight ended / death FX finished).
    *
-   * Intention: once real stages exist, this should use the *current stage's*
-   * length and the player's progress *into that stage* (not necessarily total
-   * run distance). Until then we use gameConfig.stage.length as a single
-   * placeholder stage (3k units) and clamp at 100% so the bar never overflows.
+   * e.g. stage length 200: distance 300 → halfway through stage 2 → 50% fill.
    *
    * @param {number} distance
+   * @param {boolean} [bossFightActive=false]
    */
-  _updateDistanceProgress(distance) {
+  _updateDistanceProgress(distance, bossFightActive = false) {
     if (!this.distanceFill) return;
-    const stageLen = gameConfig.stage?.length ?? 3000;
-    const t =
-      stageLen > 0 ? Math.max(0, Math.min(1, distance / stageLen)) : 0;
+    let t = 0;
+    if (bossFightActive) {
+      // Stage complete — hold full until the boss fight ends
+      t = 1;
+    } else {
+      const stageLen = gameConfig.stage?.length ?? 200;
+      if (stageLen > 0) {
+        const intoStage = distance % stageLen;
+        t = Math.max(0, Math.min(1, intoStage / stageLen));
+      }
+    }
     this.distanceFill.style.width = `${t * 100}%`;
   }
 

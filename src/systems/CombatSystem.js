@@ -4,6 +4,7 @@ import { ObjectPool } from '../core/ObjectPool.js';
 import { Projectile } from '../entities/Projectile.js';
 import { Enemy } from '../entities/Enemy.js';
 import { RockEnemy } from '../entities/RockEnemy.js';
+import { Stage1Boss } from '../entities/Stage1Boss.js';
 import { MeatPickup } from '../entities/MeatPickup.js';
 import { GemPickup } from '../entities/GemPickup.js';
 import {
@@ -37,8 +38,19 @@ export class CombatSystem {
         return p;
       },
       (p) => p.kill(),
-      24,
+      48,
     );
+
+    /** @type {Stage1Boss | null} */
+    this.boss = null;
+    /**
+     * Next distance threshold for a boss encounter (every stage.length units).
+     * Advanced when the current boss is defeated so fights can recur.
+     */
+    this._nextBossAt = gameConfig.stage?.length ?? 100;
+    /** Last player distance seen in update (for next-boss scheduling). */
+    this._lastPlayerDistance = 0;
+    this._initBoss(skin);
 
     this.enemies = new ObjectPool(
       () => {
@@ -73,7 +85,7 @@ export class CombatSystem {
         return m;
       },
       (m) => m.kill(),
-      12,
+      24,
     );
 
     this.gems = new ObjectPool(
@@ -83,7 +95,7 @@ export class CombatSystem {
         return g;
       },
       (g) => g.kill(),
-      16,
+      32,
     );
 
     this._fireCd = 0;
@@ -95,12 +107,25 @@ export class CombatSystem {
     this.enabled = true;
   }
 
+  /**
+   * @param {import('../data/skins/defaultSkin.js').defaultSkin} skin
+   */
+  _initBoss(skin) {
+    const bossSkin = skin?.enemies?.stage1Boss;
+    if (!bossSkin && !gameConfig.enemies?.stage1Boss) return;
+    this.boss = new Stage1Boss(bossSkin ?? {});
+    this.root.add(this.boss.group);
+  }
+
   reset() {
     this.projectiles.releaseAll((p) => p.kill());
     this.enemies.releaseAll((e) => e.kill());
     this.rocks.releaseAll((r) => r.kill());
     this.meat.releaseAll((m) => m.kill());
     this.gems.releaseAll((g) => g.kill());
+    if (this.boss) this.boss.kill();
+    this._nextBossAt = gameConfig.stage?.length ?? 100;
+    this._lastPlayerDistance = 0;
     this._fireCd = 0;
     this._spawnTimer = gameConfig.spawner.initialDelay;
     this._rockSpawnTimer =
@@ -108,6 +133,27 @@ export class CombatSystem {
     this._shake = 0;
     this.score = 0;
     this.enabled = true;
+  }
+
+  /**
+   * Multiplier on bat/rock spawn frequency while a boss fight is active.
+   * Full rate before the fight and again after the boss dies.
+   */
+  _otherEnemyRateMul() {
+    if (!this.isBossFightActive()) return 1;
+    return gameConfig.stage?.bossPhaseOtherEnemyRate ?? 0.1;
+  }
+
+  /**
+   * Schedule the next recurring boss after the current one is defeated.
+   * Next encounter is the following stage.length milestone past current distance.
+   * @param {number} [distance=0]
+   */
+  _scheduleNextBoss(distance = 0) {
+    const interval = Math.max(1, gameConfig.stage?.length ?? 100);
+    const fromDistance = (Math.floor(distance / interval) + 1) * interval;
+    // Never schedule at or before the threshold we just fought
+    this._nextBossAt = Math.max(this._nextBossAt + interval, fromDistance);
   }
 
   /**
@@ -131,10 +177,18 @@ export class CombatSystem {
       this._fireCd = gameConfig.player.fireCooldown;
     }
 
-    // --- Projectiles ---
+    const playerPos = {
+      x: player.group.position.x,
+      y: player.group.position.y,
+    };
+
+    // --- Projectiles (boss lasers get mild direction-only chase) ---
     const toReleaseP = [];
     for (const p of this.projectiles.active()) {
-      const ok = p.update(dt);
+      const ok = p.update(
+        dt,
+        p.kind === 'bossLaser' ? playerPos : null,
+      );
       // Cull if far off sides / behind player
       if (
         !ok ||
@@ -149,13 +203,19 @@ export class CombatSystem {
     }
     for (const p of toReleaseP) this.projectiles.release(p);
 
+    const distance = player.distance ?? 0;
+    this._lastPlayerDistance = distance;
+    const otherRate = this._otherEnemyRateMul();
+
     // --- Spawn bats (interval + cap scale gently with progress) ---
+    // During boss fight: frequency reduced to ~10% (interval × 1/rate)
     this._spawnTimer -= dt;
-    const progress = this._distanceProgress(player.distance ?? 0);
+    const progress = this._distanceProgress(distance);
     const maxActive = this._spawnMaxActive(progress);
     if (this._spawnTimer <= 0 && this.enemies.activeCount < maxActive) {
       this._spawnBat(player, bounds);
-      this._spawnTimer = this._spawnInterval(progress);
+      const baseInterval = this._spawnInterval(progress);
+      this._spawnTimer = baseInterval / Math.max(0.01, otherRate);
     }
 
     // --- Spawn rocks (rarer; separate cap) ---
@@ -164,7 +224,18 @@ export class CombatSystem {
     const rockMax = rockCfg.maxActive ?? 4;
     if (this._rockSpawnTimer <= 0 && this.rocks.activeCount < rockMax) {
       this._spawnRock(bounds);
-      this._rockSpawnTimer = this._rockSpawnInterval(progress);
+      const rockBase = this._rockSpawnInterval(progress);
+      this._rockSpawnTimer = rockBase / Math.max(0.01, otherRate);
+    }
+
+    // --- Stage-1 boss (recurring every stage.length distance units) ---
+    if (
+      this.boss &&
+      !this.boss.alive &&
+      !this.boss.dying &&
+      distance >= this._nextBossAt
+    ) {
+      this._spawnStage1Boss(bounds);
     }
 
     // --- Enemies (alive + dying death-FX) ---
@@ -173,10 +244,6 @@ export class CombatSystem {
       maxY: bounds.maxY,
       minX: bounds.minX,
       maxX: bounds.maxX,
-    };
-    const playerPos = {
-      x: player.group.position.x,
-      y: player.group.position.y,
     };
     const toReleaseE = [];
     for (const e of this.enemies.active()) {
@@ -196,6 +263,18 @@ export class CombatSystem {
     }
     for (const r of toReleaseR) this.rocks.release(r);
 
+    // --- Boss update + laser fire queue ---
+    if (this.boss && (this.boss.alive || this.boss.dying)) {
+      const still = this.boss.update(dt, bounds, playerPos);
+      if (this.boss.alive) {
+        this._flushBossShots();
+      }
+      if (!still) {
+        // Death FX finished — arena ends; scroll + spawns restore via isBossFightActive
+        this.boss.kill();
+      }
+    }
+
     // --- Meat pickups (fall, pulse, expire) ---
     const toReleaseM = [];
     for (const m of this.meat.active()) {
@@ -214,10 +293,40 @@ export class CombatSystem {
     }
     for (const g of toReleaseG) this.gems.release(g);
 
-    // --- Collisions: fireball ↔ bat / rock (alive only; dying is not collidable) ---
+    // --- Collisions: projectiles ---
+    // Friendly fireballs → bats / rocks / boss
+    // Hostile boss lasers → player
     // Off-screen hits are ignored entirely (no damage, SFX, score, or drops).
     for (const p of [...this.projectiles.active()]) {
       if (!p.alive) continue;
+
+      // Boss lasers damage the player
+      if (p.kind === 'bossLaser' || p.friendly === false) {
+        if (player._invuln <= 0) {
+          if (
+            this._circlesHit(
+              p.x,
+              p.y,
+              p.radius,
+              player.group.position.x,
+              player.group.position.y,
+              player.radius,
+            )
+          ) {
+            const dmg = p.damage ?? 18;
+            p.kill();
+            this.projectiles.release(p);
+            playerDied = player.damage(dmg) || playerDied;
+            this._shake = Math.max(this._shake, 0.2);
+            this.events.emit('player:hurt', {
+              amount: dmg,
+              source: 'bossLaser',
+            });
+          }
+        }
+        continue;
+      }
+
       let hitSomething = false;
 
       for (const e of [...this.enemies.active()]) {
@@ -236,12 +345,24 @@ export class CombatSystem {
         if (!this._inView(r.x, r.y, bounds)) continue;
         if (this._circlesHit(p.x, p.y, p.radius, r.x, r.y, r.radius)) {
           this._resolveFireballHit(p, r);
+          hitSomething = true;
           break;
+        }
+      }
+      if (hitSomething) continue;
+
+      if (this.boss?.alive) {
+        const b = this.boss;
+        if (
+          this._inView(b.x, b.y, bounds) &&
+          this._circlesHit(p.x, p.y, p.radius, b.x, b.y, b.radius)
+        ) {
+          this._resolveFireballHit(p, b);
         }
       }
     }
 
-    // --- Collisions: player ↔ bat (mutual) / rock (player-only damage) ---
+    // --- Collisions: player ↔ bat (mutual) / rock (player-only damage) / boss ---
     if (player._invuln <= 0) {
       let contactResolved = false;
 
@@ -334,7 +455,45 @@ export class CombatSystem {
             amount: dmg,
             source: 'rock',
           });
+          contactResolved = true;
           break;
+        }
+      }
+
+      if (!contactResolved && this.boss?.alive) {
+        const b = this.boss;
+        if (
+          this._circlesHit(
+            player.group.position.x,
+            player.group.position.y,
+            player.radius,
+            b.x,
+            b.y,
+            b.radius,
+          )
+        ) {
+          const bodyDmg = gameConfig.player.collisionDamageToEnemy;
+          const bodyPower = weaponPowerFromDamage(bodyDmg);
+          const bossDied = b.takeDamage(bodyDmg);
+          this.events.emit('enemy:hit', {
+            weapon: 'body',
+            damage: bodyDmg,
+            power: bodyPower,
+            enemyType: b.type,
+            enemyMaxHealth: b.maxHealth,
+            killed: bossDied,
+          });
+          if (bossDied) {
+            this._onEnemyKilled(b);
+          }
+          const dmg =
+            b.contactDamage ?? gameConfig.player.collisionDamageToPlayer;
+          playerDied = player.damage(dmg) || playerDied;
+          this._shake = Math.max(this._shake, 0.28);
+          this.events.emit('player:hurt', {
+            amount: dmg,
+            source: 'stage1Boss',
+          });
         }
       }
     }
@@ -461,6 +620,71 @@ export class CombatSystem {
     this.events.emit('enemy:hit', { ...hitPayload, killed });
     if (killed) {
       this._onEnemyKilled(target);
+    }
+  }
+
+  /**
+   * @param {{ minX: number, maxX: number, minY: number, maxY: number }} bounds
+   */
+  _spawnStage1Boss(bounds) {
+    if (!this.boss || this.boss.alive || this.boss.dying) return;
+    const stats = gameConfig.enemies.stage1Boss;
+    if (!stats) return;
+
+    const midY =
+      bounds.minY +
+      (bounds.maxY - bounds.minY) *
+        (((stats.topBandMin ?? 0.52) + (stats.topBandMax ?? 0.9)) * 0.5);
+
+    this.boss.spawn({
+      x: 0,
+      y: midY,
+      z: 0.15,
+      bounds,
+      stats,
+    });
+    this.events.emit('boss:spawned', {
+      type: 'stage1Boss',
+      atDistance: this._nextBossAt,
+    });
+  }
+
+  /**
+   * True while the stage-1 boss is on screen (alive or death FX).
+   * Used to freeze world scroll into an arena fight.
+   */
+  isBossFightActive() {
+    return !!(this.boss && (this.boss.alive || this.boss.dying));
+  }
+
+  /** Drain boss.pendingShots into hostile laser projectiles. */
+  _flushBossShots() {
+    if (!this.boss?.pendingShots?.length) return;
+    const wpn = gameConfig.enemies.stage1Boss?.weapon ?? {};
+    const laserCfg = gameConfig.projectile.bossLaser ?? {};
+    let fired = false;
+    while (this.boss.pendingShots.length) {
+      const shot = this.boss.pendingShots.shift();
+      const p = this.projectiles.acquire();
+      p.spawn(shot.x, shot.y, shot.z, shot.dirX, shot.dirY, {
+        kind: 'bossLaser',
+        weapon: 'bossLaser',
+        friendly: false,
+        damage: wpn.laserDamage ?? laserCfg.damage ?? 18,
+        speed: wpn.laserSpeed ?? laserCfg.speed ?? 42,
+        radius: wpn.laserRadius ?? laserCfg.radius ?? 0.14,
+        lifetime: wpn.laserLifetime ?? laserCfg.lifetime ?? 0.7,
+        color: wpn.laserColor ?? laserCfg.color,
+        glowColor: wpn.laserGlow ?? laserCfg.glowColor,
+        // Burst locks aim; lasers fly straight
+        homing: laserCfg.homing ?? false,
+        homingTurnRate: laserCfg.homingTurnRate ?? 0,
+      });
+      fired = true;
+    }
+    // One pew/zap per dual-barrel volley (not per barrel)
+    if (fired) {
+      this.events.emit('boss:fire', { weapon: 'bossLaser' });
     }
   }
 
@@ -694,11 +918,84 @@ export class CombatSystem {
     });
     this._shake = Math.max(this._shake, 0.08);
 
-    // Drops by type: bats → meat; rocks → gems (high chance)
-    if (e.type === 'rock') {
+    // Drops by type: boss → gem/meat cluster; rocks → gems; bats → meat
+    if (e.type === 'stage1Boss') {
+      // Schedule next recurring encounter; scroll/spawns restore when death FX ends
+      // (isBossFightActive becomes false after kill()).
+      this._scheduleNextBoss(this._lastPlayerDistance);
+      this._shake = Math.max(this._shake, 0.45);
+      this._dropBossLoot(e);
+      this.events.emit('boss:defeated', {
+        type: 'stage1Boss',
+        nextAt: this._nextBossAt,
+      });
+    } else if (e.type === 'rock') {
       this._tryDropGem(e);
     } else {
       this._tryDropMeat(e, strength);
+    }
+  }
+
+  /**
+   * Guaranteed cluster of large + small gems and meat pieces.
+   * @param {{ x: number, y: number, group?: { position?: { z?: number } } }} e
+   */
+  _dropBossLoot(e) {
+    const drops = gameConfig.enemies.stage1Boss?.drops ?? {};
+    const gemCfg = gameConfig.collectibles?.gem;
+    const meatCfg = gameConfig.collectibles?.meat;
+    const z = (e.group?.position?.z ?? 0.15) + 0.06;
+    const scatter = drops.scatterSpeed ?? 2.4;
+
+    const spawnGem = (value, scaleMul = 1) => {
+      if (!gemCfg) return;
+      const g = this.gems.acquire();
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 0.15 + Math.random() * 0.55;
+      g.spawn(
+        e.x + Math.cos(ang) * dist,
+        e.y + Math.sin(ang) * dist * 0.6,
+        z,
+        { value, scale: scaleMul },
+      );
+      // Extra outward pop
+      g._vx += Math.cos(ang) * scatter * (0.4 + Math.random() * 0.6);
+      g._vy += Math.sin(ang) * scatter * 0.35 + 0.8;
+    };
+
+    const smallN = drops.smallGems ?? 4;
+    const largeN = drops.largeGems ?? 2;
+    const largeMul = drops.largeGemMul ?? 4;
+    const baseVal = gemCfg?.baseValue ?? 1;
+
+    for (let i = 0; i < smallN; i++) {
+      const variance = gemCfg?.valueVariance ?? 0.35;
+      const randMul = 1 + (Math.random() * 2 - 1) * variance;
+      spawnGem(Math.max(1, Math.round(baseVal * randMul)), 1);
+    }
+    for (let i = 0; i < largeN; i++) {
+      spawnGem(Math.max(1, Math.round(baseVal * largeMul)), largeMul);
+    }
+
+    const meatN = drops.meatPieces ?? 3;
+    const healBase = drops.meatHealBase ?? meatCfg?.baseHeal ?? 8;
+    const healVar = drops.meatHealVariance ?? 0.3;
+    for (let i = 0; i < meatN; i++) {
+      if (!meatCfg) break;
+      const m = this.meat.acquire();
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 0.2 + Math.random() * 0.5;
+      const randMul = 1 + (Math.random() * 2 - 1) * healVar;
+      const healAmount = Math.max(1, Math.round(healBase * randMul * 10) / 10);
+      const scale = healAmount / (meatCfg.baseHeal || 4);
+      m.spawn(
+        e.x + Math.cos(ang) * dist,
+        e.y + Math.sin(ang) * dist * 0.55,
+        z,
+        { healAmount, scale },
+      );
+      m._vx += Math.cos(ang) * scatter * (0.35 + Math.random() * 0.5);
+      m._vy += 0.6 + Math.random() * 0.5;
     }
   }
 

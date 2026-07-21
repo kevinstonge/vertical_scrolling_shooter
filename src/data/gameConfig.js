@@ -26,18 +26,31 @@ export const gameConfig = {
   },
 
   /**
-   * Stage / journey progression (HUD + future stage system).
+   * Stage / journey progression (HUD + boss schedule).
    *
-   * Intention: each stage has a length in world distance units. The distance
-   * cell paints a left→right progress fill = clamp(distanceIntoStage / length, 0..1).
-   * Once real stages exist, wire this to current-stage length + progress into stage
-   * (or cumulative stage thresholds) instead of a single global length.
-   *
-   * Placeholder: one fictional stage of 3_000 units so the bar is visible in play.
+   * Each stage is `length` world distance units. Boss spawns at every multiple of
+   * length (200, 400, …). The distance cell fill = (distance % length) / length
+   * while flying a stage; stays full during the boss fight; resets empty once the
+   * boss is defeated (fight ends) and fills again toward the next encounter.
    */
   stage: {
-    /** @type {number} Temporary stage length until stage data lands */
-    length: 3000,
+    /**
+     * Stage / boss interval in world distance units.
+     * Later stages can raise length and swap boss sprites/mechanics.
+     * @type {number}
+     */
+    length: 200,
+    /**
+     * While a boss fight is active (alive or death FX), other enemy spawn
+     * intervals are multiplied by this factor (0.1 → 10% of normal frequency).
+     * Restored to full rate after the boss dies.
+     */
+    bossPhaseOtherEnemyRate: 0.1,
+    /**
+     * World/camera scroll multiplier while the stage-1 boss is alive or dying.
+     * 0 = arena fight (player free, boss stays on screen). Restored after death.
+     */
+    bossPhaseScrollMul: 0,
   },
 
   camera: {
@@ -85,6 +98,21 @@ export const gameConfig = {
       damage: 25,
       color: 0xff2a1a,
       glowColor: 0xff6633,
+    },
+    /**
+     * Boss short red lasers — straight volleys (aim locked for the whole burst).
+     */
+    bossLaser: {
+      speed: 42,
+      radius: 0.14,
+      lifetime: 0.7,
+      damage: 18,
+      color: 0xff1a1a,
+      glowColor: 0xff5533,
+      length: 0.85,
+      /** Burst locks aim on first shot; no mid-flight chase */
+      homing: false,
+      homingTurnRate: 0,
     },
   },
 
@@ -164,6 +192,85 @@ export const gameConfig = {
      * Fireballs damage it; body collision hurts the player only (rock unharmed).
      * High gem drop rate; no meat.
      */
+    /**
+     * Stage-1 boss (vampire bat on steampunk gun-machine).
+     * Recurs every stage.length distance units (default placeholder boss).
+     */
+    stage1Boss: {
+      health: 420,
+      /** Hit radius scales with world size at spawn; this is the base at worldWidth=1 */
+      radius: 0.38,
+      score: 500,
+      contactDamage: 22,
+      /** Target width as fraction of playfield width (maxX - minX); ~2× prior 0.3 */
+      screenWidthFraction: 0.58,
+      /**
+       * Stay in the top half of the view (0 = bottom, 1 = top).
+       * Recomputed every frame from current frustum so the boss can't scroll off.
+       */
+      topBandMin: 0.52,
+      topBandMax: 0.9,
+      /** Looping path */
+      path: {
+        /** Horizontal wander amplitude as fraction of half playfield width */
+        xAmpFraction: 0.58,
+        /** Vertical wander inside the top band (fraction of band height) */
+        yAmpFraction: 0.4,
+        /** A bit snappier patrol */
+        speed: 0.58,
+        /** Secondary loop frequencies (rad-ish multipliers) */
+        freqA: 0.7,
+        freqB: 1.35,
+        reseedMin: 4.5,
+        reseedMax: 8.5,
+      },
+      /** Weapon: tight 3-shot burst (shared aim), then cooldown */
+      weapon: {
+        telegraphDuration: 0.55,
+        burstCount: 3,
+        /** Wall-clock for the whole burst — shots grouped close together */
+        burstDuration: 0.42,
+        cooldown: 2.0,
+        /**
+         * If true, all shots in a burst reuse the aim computed on the first
+         * shot (no re-track between volleys).
+         */
+        lockBurstAim: true,
+        /** Damage per short red laser */
+        laserDamage: 18,
+        laserSpeed: 42,
+        laserRadius: 0.14,
+        laserLifetime: 0.7,
+        laserLength: 0.85,
+        laserColor: 0xff1a1a,
+        laserGlow: 0xff5533,
+        /** Telegraph glow at barrel tips */
+        telegraphColor: 0xff3344,
+        telegraphMaxScale: 0.38,
+      },
+      death: {
+        duration: 1.15,
+        /** Palette sampled from boss art */
+        colors: [
+          0xc9a26a, // brass
+          0x8a6a3e, // dark brass
+          0x1a1218, // cape black
+          0x4a3428, // wing brown
+          0xff4422, // eye / core orange-red
+          0xffcc66, // spark gold
+          0xe8e0d8, // pale skin flash
+        ],
+      },
+      drops: {
+        smallGems: 4,
+        largeGems: 2,
+        largeGemMul: 4,
+        meatPieces: 3,
+        meatHealBase: 8,
+        meatHealVariance: 0.3,
+        scatterSpeed: 2.4,
+      },
+    },
     rock: {
       /** Mean max HP; ~2 fireballs (25 dmg) kill most, 3 for chunkier ones */
       health: 48,
@@ -337,6 +444,7 @@ export const gameConfig = {
       enemyDeath: 0.28,
       meatPickup: 0.3,
       gemPickup: 0.28,
+      bossLaser: 0.22,
     },
   },
 };

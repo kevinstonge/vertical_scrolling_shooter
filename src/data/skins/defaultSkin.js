@@ -94,6 +94,43 @@ export const defaultSkin = {
     wizard: { url: '/assets/sprites/enemies/wizard.png', worldSize: 1.5 },
     archer: { url: '/assets/sprites/enemies/archer.png', worldSize: 1.4 },
     rivalDragon: { url: '/assets/sprites/enemies/rival_dragon.png', worldSize: 1.7 },
+    /**
+     * Stage-1 boss — sprite sheets from stage1_boss.jpg.
+     * Barrel anchors are UV/center-normalized offsets for Three.js FX (no baked beams).
+     */
+    stage1Boss: {
+      worldSize: 7.5,
+      fly: {
+        url: '/assets/sprites/enemies/stage1_boss_fly_sheet.png',
+        cols: 4,
+        rows: 1,
+        frameCount: 4,
+        fps: 8,
+      },
+      hit: {
+        url: '/assets/sprites/enemies/stage1_boss_hit_sheet.png',
+        cols: 4,
+        rows: 1,
+        frameCount: 4,
+        fps: 10,
+      },
+      attack: {
+        url: '/assets/sprites/enemies/stage1_boss_attack_sheet.png',
+        cols: 4,
+        rows: 1,
+        frameCount: 4,
+        fps: 8,
+      },
+      /**
+       * Muzzle positions relative to sprite center.
+       * xNorm/yNorm: fraction of sprite world width/height; +Y up.
+       * Measured on attack-frame open muzzles (v4 sheet).
+       */
+      barrels: {
+        left: { xNorm: -0.15, yNorm: -0.22 },
+        right: { xNorm: 0.18, yNorm: -0.24 },
+      },
+    },
   },
 
   accessories: {
