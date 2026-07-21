@@ -77,15 +77,48 @@
               width="160"
               height="160"
             />
-            <button
-              id="btn-skin-cycle"
-              class="btn skin-cycle"
-              type="button"
-              aria-label="Change dragon skin"
-              title="Cycle dragon color"
-            >
-              Skin: Coral
-            </button>
+            <div class="skin-cycle-wrap">
+              <div
+                id="skin-new-callout"
+                class="skin-new-callout"
+                aria-hidden="true"
+              >
+                <svg
+                  class="skin-new-svg"
+                  viewBox="-14 0 126 72"
+                  width="126"
+                  height="72"
+                  xmlns="http://www.w3.org/2000/svg"
+                  overflow="visible"
+                >
+                  <!--
+                    Wide soft-yellow comic bang (single polygon).
+                    One bottom-left spike under "NE" is stretched long so it
+                    points at the skin button — no separate arrow shape.
+                  -->
+                  <polygon
+                    class="skin-new-bang"
+                    points="56,0 62,10 80,3 76,14 104,12 90,22 111,28 90,32 104,44 76,38 82,50 62,42 56,54 50,42 38,48  -10,66  30,44 36,38 8,44 22,32 1,28 22,22 8,12 36,14 32,3 50,10"
+                  />
+                  <text
+                    class="skin-new-label"
+                    x="56"
+                    y="27"
+                    text-anchor="middle"
+                    dominant-baseline="central"
+                  >NEW!</text>
+                </svg>
+              </div>
+              <button
+                id="btn-skin-cycle"
+                class="btn skin-cycle"
+                type="button"
+                aria-label="Change dragon skin"
+                title="Cycle dragon color"
+              >
+                Skin: Coral
+              </button>
+            </div>
             <h1>Dragon Scroll</h1>
             <p class="tagline">A whimsical fantasy sky adventure</p>
             <button id="btn-start" class="btn primary" type="button">Begin Flight</button>

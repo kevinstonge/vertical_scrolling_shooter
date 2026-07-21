@@ -469,12 +469,19 @@ body:has(.touch-controls:not(.hidden)) .control-hint {
 }
 
 /* Compact skin cycle under the title portrait */
+.skin-cycle-wrap {
+  position: relative;
+  display: inline-block;
+  margin: 0 auto 0.85rem;
+  vertical-align: top;
+}
+
 .btn.skin-cycle {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 0.35rem;
-  margin: 0 auto 0.85rem;
+  margin: 0;
   padding: 0.35rem 0.9rem;
   min-width: 0;
   font-size: 0.8rem;
@@ -498,6 +505,67 @@ body:has(.touch-controls:not(.hidden)) .control-hint {
   content: "⇄";
   opacity: 0.85;
   font-size: 0.95em;
+}
+
+/* Comic "NEW!" bang — left edge of main body sits on right edge of skin button */
+.skin-new-callout {
+  position: absolute;
+  left: 100%;
+  /* Raised so the long bottom-left spike tip hits the skin button mid-line */
+  top: -2.45rem;
+  width: 5.5rem;
+  height: 3.15rem;
+  pointer-events: none;
+  z-index: 3;
+  /* Long spike draws left over the button (viewBox min-x is negative) */
+  overflow: visible;
+  transform-origin: 20% 90%;
+  filter: drop-shadow(1.5px 2.5px 0 rgba(0, 0, 0, 0.32))
+    drop-shadow(0 4px 8px rgba(0, 0, 0, 0.2));
+  animation: skin-new-pulse 1.15s ease-in-out infinite;
+}
+
+.skin-new-callout.hidden {
+  display: none;
+}
+
+.skin-new-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.skin-new-bang {
+  fill: #ffe27a;
+  stroke: #2a2438;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.skin-new-label {
+  fill: #1a1430;
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  /* Smaller type so the bang body frames the word with padding on all sides */
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+@keyframes skin-new-pulse {
+  0%,
+  100% {
+    transform: scale(1) rotate(3deg);
+  }
+  50% {
+    transform: scale(1.1) rotate(6deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skin-new-callout {
+    animation: none;
+  }
 }
 
 .title-screen h1 {

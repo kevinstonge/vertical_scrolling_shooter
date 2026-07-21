@@ -122,8 +122,11 @@ export const playerSkinsById = Object.fromEntries(
   playerSkinList.map((s) => [s.id, s]),
 );
 
+/** First-time / fallback pack — classic coral master art */
 export const DEFAULT_PLAYER_SKIN_ID = 'coral';
 export const PLAYER_SKIN_STORAGE_KEY = 'dragonScroll.playerSkin';
+/** Dismiss title "NEW!" callout after the player opens the skin cycle once */
+export const SKIN_NEW_CALLOUT_STORAGE_KEY = 'dragonScroll.skinNewCalloutSeen';
 
 /**
  * @param {string | null | undefined} id

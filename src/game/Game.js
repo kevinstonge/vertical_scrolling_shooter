@@ -5,6 +5,7 @@ import {
   loadStoredPlayerSkinId,
   nextPlayerSkin,
   resolvePlayerSkin,
+  SKIN_NEW_CALLOUT_STORAGE_KEY,
   storePlayerSkinId,
 } from '../data/skins/playerSkins.js';
 import { EventBus } from '../core/EventBus.js';
@@ -61,6 +62,7 @@ export class Game {
     this._bindUI();
     this._bindFeedback();
     this._syncTitleSkinPreview();
+    this._syncSkinNewCallout();
 
     this._onResize = this._onResize.bind(this);
     window.addEventListener('resize', this._onResize);
@@ -223,6 +225,7 @@ export class Game {
     document.getElementById('btn-skin-cycle')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.cyclePlayerSkin();
+      this._dismissSkinNewCallout();
     });
   }
 
@@ -233,6 +236,29 @@ export class Game {
   cyclePlayerSkin() {
     const next = nextPlayerSkin(this.playerAppearance?.id);
     this.setPlayerSkin(next.id);
+  }
+
+  /** Show comic "NEW!" bang near the skin button until the player cycles once. */
+  _syncSkinNewCallout() {
+    const el = document.getElementById('skin-new-callout');
+    if (!el) return;
+    let seen = false;
+    try {
+      seen = localStorage.getItem(SKIN_NEW_CALLOUT_STORAGE_KEY) === '1';
+    } catch {
+      /* private mode / blocked storage */
+    }
+    el.classList.toggle('hidden', seen);
+  }
+
+  _dismissSkinNewCallout() {
+    const el = document.getElementById('skin-new-callout');
+    el?.classList.add('hidden');
+    try {
+      localStorage.setItem(SKIN_NEW_CALLOUT_STORAGE_KEY, '1');
+    } catch {
+      /* ignore */
+    }
   }
 
   /**
