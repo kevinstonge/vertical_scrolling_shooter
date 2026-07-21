@@ -24,5 +24,5 @@ console.info(
   'Audio BGM: __dragonScroll.audio.playMusic("level1") | .stopMusic() | .pauseMusic() | .resumeMusic() | .listMusicTracks()',
 );
 console.info(
-  'Player skins: __dragonScroll.cyclePlayerSkin() | .setPlayerSkin("coral"|"emerald"|"neon_purple"|"spider_dragon")',
+  'Player skins: __dragonScroll.cyclePlayerSkin() | .setPlayerSkin("coral"|"emerald"|"neon_purple"|"spider_dragon"|"rad_80s"|"rad_80s_v2")',
 );

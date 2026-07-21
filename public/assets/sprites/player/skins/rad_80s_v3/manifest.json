@@ -1,0 +1,37 @@
+{
+  "id": "rad_80s_v3",
+  "name": "Rad 80s v3",
+  "cellSize": 256,
+  "notes": "Coral dragon + Memphis tee; shades front only; back/fly/hit torso shirt only no free arms; no pants",
+  "clips": {
+    "front": {
+      "file": "front.png"
+    },
+    "backBase": {
+      "file": "back_base.png"
+    },
+    "fly": {
+      "file": "fly_sheet.png",
+      "cols": 4,
+      "rows": 1,
+      "frameCount": 4,
+      "fps": 10,
+      "loop": true
+    },
+    "hit": {
+      "file": "hit_sheet.png",
+      "cols": 4,
+      "rows": 1,
+      "frameCount": 4,
+      "fps": 12,
+      "loop": false
+    }
+  },
+  "procedural": {
+    "bodyColor": "0xe85d4c",
+    "bellyColor": "0xffe8c8",
+    "wingColor": "0xc44a3a",
+    "hornColor": "0xf0c14b",
+    "eyeColor": "0x1a1430"
+  }
+}

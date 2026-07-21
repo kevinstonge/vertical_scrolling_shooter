@@ -196,9 +196,11 @@ Plan-only right now. When unblocked to implement, preferred order:
 
 ### Related files (today)
 
-- Player sheets + skin paths: `public/assets/sprites/player/`, `src/data/skins/defaultSkin.js`  
-- Runtime: `src/core/SpriteSheet.js`, `Player` sprite path  
-- Legacy chroma install: `_asset_work/process_assets.py` (pattern to extend; not the long-term hero alpha source)  
+- **Skinning playbook (start here):** [`docs/character_skinning.md`](docs/character_skinning.md)  
+- Player sheets + skin paths: `public/assets/sprites/player/`, `src/data/skins/defaultSkin.js`, `src/data/skins/playerSkins.js`  
+- Runtime: `src/core/SpriteSheet.js`, `Player.applyAppearance`  
+- Tools: `_asset_work/apply_skin_mask.py`, `_asset_work/recolor_player_skins.py`  
+- Legacy chroma install: `_asset_work/process_assets.py` (prefer master-mask for hero skins)  
 - Prompts: `asset_prompts.md`  
 - Mesh side project: `../mesh-lab/` (non-blocking)
 

@@ -28,6 +28,7 @@ Open the URL Vite prints (default `http://localhost:5173`).
 - `plan.md` — phased development roadmap
 - `progress.md` — session log
 - `asset_prompts.md` — Grok Imagine / Suno prompts
+- `docs/character_skinning.md` — **how to reskin the player (and any hero-class character)**
 
 ## Scripts
 

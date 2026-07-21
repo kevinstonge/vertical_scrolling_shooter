@@ -96,12 +96,51 @@ export const spiderDragonSkin = pack('spider_dragon', 'Spider-Dragon', {
   eyeColor: 0x1a9e8a,
 });
 
+/**
+ * 1980s neon fashion costume: hot magenta body, cyan wings, sweatband,
+ * cyan wayfarers, lightning/triangle face paint, wristbands.
+ */
+export const rad80sSkin = pack('rad_80s', 'Rad 80s', {
+  bodyColor: 0xff2d95,
+  bellyColor: 0xffe8c8,
+  wingColor: 0x00d4ff,
+  hornColor: 0xf0c14b,
+  eyeColor: 0x1a1430,
+});
+
+/**
+ * 80s fashion v2: Memphis graphic tee, blue jeans, yellow/cyan headband
+ * (contrasts skin), cyan shades, face paint. Coral-pink scales under clothes.
+ */
+export const rad80sV2Skin = pack('rad_80s_v2', 'Rad 80s v2', {
+  bodyColor: 0xe85d4c,
+  bellyColor: 0xffe8c8,
+  wingColor: 0x00d4ff,
+  hornColor: 0xf0c14b,
+  eyeColor: 0x1a1430,
+});
+
+/**
+ * 80s fashion v3: same coral dragon + Memphis geometric graphic tee only.
+ * Wayfarer sunglasses on front portrait; bare scale legs (no pants).
+ */
+export const rad80sV3Skin = pack('rad_80s_v3', 'Rad 80s v3', {
+  bodyColor: 0xe85d4c,
+  bellyColor: 0xffe8c8,
+  wingColor: 0xc44a3a,
+  hornColor: 0xf0c14b,
+  eyeColor: 0x1a1430,
+});
+
 /** Ordered list for title-screen cycle */
 export const playerSkinList = [
   coralSkin,
   emeraldSkin,
   neonPurpleSkin,
   spiderDragonSkin,
+  rad80sSkin,
+  rad80sV2Skin,
+  rad80sV3Skin,
 ];
 
 /** @type {Record<string, typeof coralSkin>} */

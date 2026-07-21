@@ -3,6 +3,10 @@
 Templates and concrete prompts for Grok Imagine (images) and Suno (music).  
 Style is fixed: **whimsical fantasy, bright colors, charming/cartoonish, readable at small sizes.**
 
+**Reskinning an existing character (player skins, costumes, palette packs):** follow  
+[`docs/character_skinning.md`](docs/character_skinning.md) — master-mask composite, Imagine edit-chain,  
+emblem multi-image, install + registry. This file is for *first-time* masters and one-off prompts.
+
 ---
 
 ## Camera / Perspective Rules (critical)
