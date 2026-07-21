@@ -4,6 +4,36 @@ Session-by-session record. Read this + `plan.md` at the start of every session.
 
 ---
 
+## 2026-07-21 — Player palette skins (Emerald + Neon Purple)
+
+### What landed
+
+1. **Palette recolor pipeline** — `_asset_work/recolor_player_skins.py` remaps coral body/wing hues while **preserving master alpha 100%** (matches the master-mask skinning plan’s “keep A, change RGB” idea for cheap variants).
+2. **Skin packs** under `public/assets/sprites/player/skins/{emerald,neon_purple}/` — `front`, `back_base`, `fly_sheet`, `hit_sheet` + `manifest.json`.
+3. **Runtime registry** — `src/data/skins/playerSkins.js` (coral / emerald / neon_purple). Selection persists in `localStorage` (`dragonScroll.playerSkin`).
+4. **Title UI** — compact **Skin: …** cycle button under the dragon portrait on Begin Flight screen; preview + in-world sprites update together.
+5. **Player.applyAppearance()** — hot-swaps sprite sheets + procedural fallback colors; stale load tokens ignore mid-cycle races.
+
+### How to test
+
+- Open title → click **Skin: Coral** (cycles Coral → Emerald → Neon Purple).
+- Begin Flight and confirm fly/hit sheets match.
+- Console: `__dragonScroll.setPlayerSkin("emerald")` / `"neon_purple"` / `"coral"`.
+
+### Files
+
+- `_asset_work/recolor_player_skins.py`
+- `public/assets/sprites/player/skins/**`
+- `src/data/skins/playerSkins.js`
+- `src/entities/Player.js`, `src/game/Game.js`, `index.html`, `src/styles/main.css`
+
+### Next (skins)
+
+- Full costume skins still use Imagine RGB + master mask composite (plan.md).
+- Optional: drop coral from cycle if only green/purple should ship.
+
+---
+
 ## 2026-07-20 — Floating rocks + gem currency
 
 ### Gameplay

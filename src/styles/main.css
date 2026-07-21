@@ -462,9 +462,42 @@ body:has(.touch-controls:not(.hidden)) .control-hint {
   display: block;
   width: min(160px, 38vw);
   height: auto;
-  margin: 0 auto 0.75rem;
+  margin: 0 auto 0.45rem;
   image-rendering: auto;
   filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.35));
+  transition: filter 0.15s ease;
+}
+
+/* Compact skin cycle under the title portrait */
+.btn.skin-cycle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  margin: 0 auto 0.85rem;
+  padding: 0.35rem 0.9rem;
+  min-width: 0;
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(70, 55, 110, 0.95), rgba(40, 30, 70, 0.95));
+  border-color: rgba(200, 160, 255, 0.45);
+  color: var(--cream);
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.btn.skin-cycle:hover,
+.btn.skin-cycle:focus-visible {
+  filter: brightness(1.15);
+  border-color: rgba(230, 190, 255, 0.7);
+}
+
+.btn.skin-cycle::before {
+  content: "⇄";
+  opacity: 0.85;
+  font-size: 0.95em;
 }
 
 .title-screen h1 {

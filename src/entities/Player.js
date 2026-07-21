@@ -1,15 +1,19 @@
 import * as THREE from 'three';
 import { gameConfig } from '../data/gameConfig.js';
 import { SpriteSheet, SpriteAnimator } from '../core/SpriteSheet.js';
+import { resolvePlayerSkin } from '../data/skins/playerSkins.js';
 
 /**
  * Baby dragon — sprite sheets (back/top) with procedural geometry fallback.
+ * Appearance packs (palette skins) live in playerSkins.js and can be swapped
+ * at runtime via applyAppearance().
  */
 export class Player {
   /**
-   * @param {import('../data/skins/defaultSkin.js').defaultSkin} skin
+   * @param {import('../data/skins/defaultSkin.js').defaultSkin} skin full world theme
+   * @param {object} [appearance] player pack from playerSkins (optional)
    */
-  constructor(skin) {
+  constructor(skin, appearance) {
     this.skin = skin;
     this.maxHealth = gameConfig.player.maxHealth;
     this.health = this.maxHealth;
@@ -30,12 +34,62 @@ export class Player {
     this._proceduralRoot.name = 'procedural';
     this.group.add(this._proceduralRoot);
 
-    this._buildProceduralMesh(skin.player.procedural);
-    this._tryInitSprites(skin.player.sprites);
-
     this._bobPhase = 0;
     this._tiltX = 0;
     this._tiltZ = 0;
+
+    /** @type {string} */
+    this.appearanceId = '';
+    const pack = appearance ?? resolvePlayerSkin(null);
+    this.applyAppearance(pack);
+  }
+
+  /**
+   * Swap dragon palette / sprite sheets. Safe to call from the title screen.
+   * @param {object} pack player skin pack ({ id, procedural, sprites })
+   */
+  applyAppearance(pack) {
+    if (!pack) return;
+    this.appearanceId = pack.id ?? '';
+    this.appearance = pack;
+
+    // Procedural fallback mesh always rebuilds (cheap) so colors match
+    this._clearProcedural();
+    this._buildProceduralMesh(pack.procedural ?? this.skin.player.procedural);
+
+    this._disposeSprites();
+    this._tryInitSprites(pack.sprites ?? this.skin.player.sprites);
+  }
+
+  _clearProcedural() {
+    const root = this._proceduralRoot;
+    while (root.children.length) {
+      const child = root.children[0];
+      root.remove(child);
+      child.traverse?.((obj) => {
+        if (obj.geometry) obj.geometry.dispose?.();
+        if (obj.material) {
+          if (Array.isArray(obj.material)) {
+            obj.material.forEach((m) => m.dispose?.());
+          } else {
+            obj.material.dispose?.();
+          }
+        }
+      });
+    }
+    this.wingL = null;
+    this.wingR = null;
+    this._glow = null;
+  }
+
+  _disposeSprites() {
+    if (this.animator) {
+      this.group.remove(this.animator.sprite);
+      this.animator.dispose();
+      this.animator = null;
+    }
+    this._useSprites = false;
+    this._proceduralRoot.visible = true;
   }
 
   /**
@@ -70,15 +124,22 @@ export class Player {
       this.animator = new SpriteAnimator({ fly, hit }, 'fly', size);
       this.group.add(this.animator.sprite);
 
-      this.animator.whenReady().then(() => {
-        this._useSprites = true;
-        this._proceduralRoot.visible = false;
-        this.animator.play('fly', { restart: true });
-      }).catch((err) => {
-        console.warn('[Player] Sprite load failed, keeping procedural mesh', err);
-        this._useSprites = false;
-        this._proceduralRoot.visible = true;
-      });
+      const loadToken = (this._spriteLoadToken = (this._spriteLoadToken ?? 0) + 1);
+      this.animator
+        .whenReady()
+        .then(() => {
+          // Ignore stale loads if the player cycled skins mid-load
+          if (loadToken !== this._spriteLoadToken) return;
+          this._useSprites = true;
+          this._proceduralRoot.visible = false;
+          this.animator.play('fly', { restart: true });
+        })
+        .catch((err) => {
+          if (loadToken !== this._spriteLoadToken) return;
+          console.warn('[Player] Sprite load failed, keeping procedural mesh', err);
+          this._useSprites = false;
+          this._proceduralRoot.visible = true;
+        });
     } catch (err) {
       console.warn('[Player] Sprite init failed', err);
     }

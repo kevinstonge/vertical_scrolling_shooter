@@ -23,3 +23,6 @@ console.info(
 console.info(
   'Audio BGM: __dragonScroll.audio.playMusic("level1") | .stopMusic() | .pauseMusic() | .resumeMusic() | .listMusicTracks()',
 );
+console.info(
+  'Player skins: __dragonScroll.cyclePlayerSkin() | .setPlayerSkin("coral"|"emerald"|"neon_purple")',
+);

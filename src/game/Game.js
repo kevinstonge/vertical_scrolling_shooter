@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { gameConfig } from '../data/gameConfig.js';
 import { defaultSkin } from '../data/skins/defaultSkin.js';
+import {
+  loadStoredPlayerSkinId,
+  nextPlayerSkin,
+  resolvePlayerSkin,
+  storePlayerSkinId,
+} from '../data/skins/playerSkins.js';
 import { EventBus } from '../core/EventBus.js';
 import { InputManager } from '../core/InputManager.js';
 import { Player } from '../entities/Player.js';
@@ -21,6 +27,7 @@ export class Game {
   constructor(canvas) {
     this.canvas = canvas;
     this.skin = defaultSkin;
+    this.playerAppearance = resolvePlayerSkin(loadStoredPlayerSkinId());
     this.events = new EventBus();
     this.input = new InputManager(document.getElementById('app') ?? document.body);
     this.audio = new SoundManager(this.events);
@@ -53,6 +60,7 @@ export class Game {
     this._initCombat();
     this._bindUI();
     this._bindFeedback();
+    this._syncTitleSkinPreview();
 
     this._onResize = this._onResize.bind(this);
     window.addEventListener('resize', this._onResize);
@@ -188,7 +196,7 @@ export class Game {
   }
 
   _initPlayer() {
-    this.player = new Player(this.skin);
+    this.player = new Player(this.skin, this.playerAppearance);
     this.player.group.position.set(0, -2, 0);
     // Player lives in focus space so local Y is relative to scroll
     this.focus.add(this.player.group);
@@ -212,6 +220,52 @@ export class Game {
     document.getElementById('btn-retry')?.addEventListener('click', () => {
       this.startRun();
     });
+    document.getElementById('btn-skin-cycle')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.cyclePlayerSkin();
+    });
+  }
+
+  /**
+   * Cycle coral → emerald → neon purple (and wrap). Title preview + in-world mesh update.
+   * Only meaningful on the title screen, but harmless elsewhere.
+   */
+  cyclePlayerSkin() {
+    const next = nextPlayerSkin(this.playerAppearance?.id);
+    this.setPlayerSkin(next.id);
+  }
+
+  /**
+   * @param {string} id
+   */
+  setPlayerSkin(id) {
+    const pack = resolvePlayerSkin(id);
+    this.playerAppearance = pack;
+    storePlayerSkinId(pack.id);
+    this.player?.applyAppearance(pack);
+    this._syncTitleSkinPreview();
+    this.events.emit('player:skin', { id: pack.id, name: pack.name });
+  }
+
+  /** Update title portrait + cycle button label to match selected pack. */
+  _syncTitleSkinPreview() {
+    const pack = this.playerAppearance;
+    if (!pack) return;
+    const img = document.getElementById('title-dragon');
+    if (img && pack.sprites?.frontUrl) {
+      img.setAttribute('src', pack.sprites.frontUrl);
+      img.setAttribute('alt', `${pack.name} baby dragon`);
+    }
+    const btn = document.getElementById('btn-skin-cycle');
+    if (btn) {
+      btn.textContent = `Skin: ${pack.name}`;
+      btn.setAttribute('aria-label', `Change dragon skin (current: ${pack.name})`);
+      btn.title = 'Cycle dragon color';
+    }
+    const label = document.getElementById('skin-cycle-label');
+    if (label) {
+      label.textContent = pack.name;
+    }
   }
 
   startRun() {

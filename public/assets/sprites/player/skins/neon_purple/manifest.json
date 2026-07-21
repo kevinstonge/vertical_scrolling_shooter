@@ -1,0 +1,38 @@
+{
+  "id": "neon_purple",
+  "name": "Neon Purple",
+  "cellSize": 256,
+  "clips": {
+    "front": {
+      "file": "front.png"
+    },
+    "backBase": {
+      "file": "back_base.png"
+    },
+    "fly": {
+      "file": "fly_sheet.png",
+      "cols": 4,
+      "rows": 1,
+      "frameCount": 4,
+      "fps": 10,
+      "loop": true,
+      "perspective": "back_top"
+    },
+    "hit": {
+      "file": "hit_sheet.png",
+      "cols": 4,
+      "rows": 1,
+      "frameCount": 4,
+      "fps": 12,
+      "loop": false,
+      "perspective": "back_top"
+    }
+  },
+  "procedural": {
+    "bodyColor": 12865023,
+    "bellyColor": 16771320,
+    "wingColor": 10104319,
+    "hornColor": 15778123,
+    "eyeColor": 1709104
+  }
+}
